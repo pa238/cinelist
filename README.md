@@ -2,6 +2,8 @@
 
 A personal watchlist for movies and TV series. Browse the built-in demo or import your own collection from ČSFD and unlock it in the browser with a passphrase.
 
+![CineList demo watchlist showing filters and three TV series](.github/assets/cinelist-preview.webp)
+
 [Quick start](#quick-start) · [Import your library](#import-your-library) · [Deploy](#deploy)
 
 ## Features
