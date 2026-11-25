@@ -41,6 +41,21 @@ DATE_FMT = '%Y-%m-%dT%H:%M:%SZ'
 UA = 'CINELIST personal watchlist importer (one request per title; no bot bypass)'
 
 
+class ImportFailure(ValueError):
+    def __init__(self, code, message, **details):
+        super().__init__(message)
+        self.code = code
+        self.details = details
+
+
+def import_error_details(error):
+    if isinstance(error, ImportFailure):
+        return {'code': error.code, 'details': error.details}
+    if isinstance(error, requests.RequestException):
+        return {'code': 'networkError', 'details': {}}
+    return {'code': 'unexpectedError', 'details': {'type': type(error).__name__}}
+
+
 def now_utc():
     return datetime.now(timezone.utc).strftime(DATE_FMT)
 
@@ -250,7 +265,7 @@ def parse_csfd(html: str, url: str):
     """Parse a single ČSFD overview response. Empty values are never invented."""
     low = html[:70000].lower()
     if any(needle in low for needle in ('protected by botstopper', 'anubis', 'access denied:', 'captcha')):
-        raise ValueError('ČSFD požadavek zablokovalo ochranou proti botům')
+        raise ImportFailure('csfdBotBlock', 'ČSFD požadavek zablokovalo ochranou proti botům')
     soup = BeautifulSoup(html, 'html.parser')
     candidates = alternative_titles(soup)
     name = first_text(soup, ['.film-header-name > h1', '.film-header-name h1', 'h1.film-title-name', 'h1'])
@@ -267,7 +282,7 @@ def parse_csfd(html: str, url: str):
             name = (og.get('content') or '').strip() if og else ''
             name = re.sub(r'\s*\(\d{4}\).*$', '', name)
     if not name or name.lower() in ('oh noes!', 'access denied'):
-        raise ValueError('ČSFD nevrátilo rozpoznatelnou stránku filmu')
+        raise ImportFailure('csfdUnknownPage', 'ČSFD nevrátilo rozpoznatelnou stránku filmu')
     info = first_text(soup, ['.film-info-content > .origin', '.film-info-content .origin', 'p.origin'])
     header = first_text(soup, ['.film-header-name', '.film-header', 'header.film-header'])
     type_markers = first_text(soup, ['.film-header-name .film-type', '.film-header-name .type', '.film-header-type', '.film-info-content .film-type'])
@@ -442,7 +457,7 @@ def load_db(path):
         return empty_db()
     db = json.loads(path.read_text(encoding='utf-8'))
     if db.get('format') != 'cinelist-library' or db.get('version') != 1 or not isinstance(db.get('media'), list):
-        raise ValueError('Soubor private/movies.json nemá očekávaný formát.')
+        raise ImportFailure('privateFormat', 'Soubor private/movies.json nemá očekávaný formát.')
     return db
 
 
@@ -481,12 +496,12 @@ def retrieve_csfd(session, url):
     # Exactly one direct request to ČSFD per new/refresh URL.
     r = session.get(url, timeout=18, headers={'User-Agent': UA, 'Accept-Language':'cs-CZ,cs;q=0.9'})
     if r.status_code in (401, 403, 429, 503):
-        raise ValueError(f'ČSFD odmítlo požadavek (HTTP {r.status_code})')
+        raise ImportFailure('csfdHttpError', f'ČSFD odmítlo požadavek (HTTP {r.status_code})', status=r.status_code)
     r.raise_for_status()
     if 'text/html' not in r.headers.get('Content-Type', 'text/html'):
-        raise ValueError('ČSFD neposlalo HTML stránku')
+        raise ImportFailure('csfdInvalidHtml', 'ČSFD neposlalo HTML stránku')
     if len(r.content) > 3_000_000:
-        raise ValueError('Stránka ČSFD je nečekaně velká')
+        raise ImportFailure('csfdPageTooLarge', 'Stránka ČSFD je nečekaně velká')
     return parse_csfd(r.text, url)
 
 
@@ -495,7 +510,7 @@ def run_import(links, ignored, out, report_path, refresh=False, delay=4.5, sessi
     for target in (out, report_path):
         resolved = target.resolve()
         if resolved.is_relative_to(root) and not resolved.is_relative_to(root / 'private'):
-            raise ValueError('Nezašifrovaná data a report smějí být uvnitř projektu pouze v private/!')
+            raise ImportFailure('privatePath', 'Nezašifrovaná data a report smějí být uvnitř projektu pouze v private/!')
     db = load_db(out)
     repaired = repair_legacy_originals(db)
     if repaired:
@@ -512,21 +527,21 @@ def run_import(links, ignored, out, report_path, refresh=False, delay=4.5, sessi
         seen.add(csfd_id)
     summary = {'startedAt':now_utc(), 'total':len(unique), 'duplicatesInInput': len(links)-len(unique), 'ignored':ignored, 'added':0, 'updated':0, 'skipped':0, 'failed':[], 'warnings':[], 'originalsRepaired':repaired}
     http = session or requests.Session()
-    def announce(message, *, stage=None, index=None):
+    def announce(message, *, code, stage, index, **values):
         print(message, flush=True)
         if on_event:
-            on_event({'message': message, 'stage': stage, 'index': index, 'total':len(unique)})
+            on_event({'message': message, 'code': code, 'values': values, 'stage': stage, 'index': index, 'total': len(unique)})
     last_csfd_call = None
     for i,(url,csfd_id) in enumerate(unique,1):
         id_ = f'csfd-{csfd_id}'
         old = db['media'][by_id[id_]] if id_ in by_id else None
         if old and not refresh and old.get('sources',{}).get('csfd',{}).get('syncedAt'):
             summary['skipped'] += 1
-            announce(f'[{i}/{len(unique)}] PŘESKOČENO {url} (již importováno)', stage='skipped', index=i)
+            announce(f'[{i}/{len(unique)}] PŘESKOČENO {url} (již importováno)', stage='skipped', index=i, code='eventSkipped', url=url)
             continue
         if last_csfd_call is not None and delay > 0:
             time.sleep(max(0, delay - (time.monotonic()-last_csfd_call)))
-        announce(f'[{i}/{len(unique)}] Stahuji {url}', stage='loading', index=i)
+        announce(f'[{i}/{len(unique)}] Stahuji {url}', stage='loading', index=i, code='eventLoading', url=url)
         last_csfd_call = time.monotonic()
         try:
             fields = (fetcher or retrieve_csfd)(http, url)
@@ -563,15 +578,16 @@ def run_import(links, ignored, out, report_path, refresh=False, delay=4.5, sessi
                 summary['added'] += 1
             db['updatedAt'] = now_utc()
             atomic_json(out, db)
-            announce(f'  ✓ {merged["title"]} · {merged.get("year") or "?"} · {", ".join(merged.get("genres") or []) or "bez žánrů"}', stage='saved', index=i)
+            announce(f'  ✓ {merged["title"]} · {merged.get("year") or "?"} · {", ".join(merged.get("genres") or []) or "bez žánrů"}', stage='saved', index=i, code='eventSaved', title=merged['title'], year=merged.get('year'), genres=merged.get('genres') or [])
         except (requests.RequestException, ValueError, KeyError, TypeError) as e:
             summary['failed'].append({'url':url,'reason':str(e)[:240]})
-            announce(f'  ✗ Nepodařilo se importovat: {e}', stage='failed', index=i)
+            announce(f'  ✗ Nepodařilo se importovat: {e}', stage='failed', index=i, code='eventFailed', url=url, error=import_error_details(e))
         finally:
             summary['finishedAt'] = now_utc()
             atomic_json(report_path, summary)
-    announce(f'Hotovo: přidáno {summary["added"]}, aktualizováno {summary["updated"]}, vynecháno {summary["skipped"]}, chyb {len(summary["failed"])}.', stage='done', index=len(unique))
-    announce(f'Report: {report_path}. Nezašifrovaná knihovna: {out}.', stage='done', index=len(unique))
+    announce(f'Hotovo: přidáno {summary["added"]}, aktualizováno {summary["updated"]}, vynecháno {summary["skipped"]}, chyb {len(summary["failed"])}.', stage='done', index=len(unique), code='eventDone',
+             added=summary['added'], updated=summary['updated'], skipped=summary['skipped'], failed=len(summary['failed']))
+    announce(f'Report: {report_path}. Nezašifrovaná knihovna: {out}.', stage='done', index=len(unique), code='eventPaths', report=str(report_path), library=str(out))
     return summary
 
 

@@ -1,4 +1,5 @@
 import { cachedJSON, cachedJSONOnly } from './api-cache.mjs?v=1.1';
+import { ui, t, providerName, ratingPercent } from './site-messages.mjs?v=1.2';
 /**
  * CINELIST online-only detail enhancement.
  * Loaded dynamically only after the user opens a title. No API key or server.
@@ -49,12 +50,11 @@ const ratingRank = provider => {
   const index=RATING_ORDER.indexOf(provider);
   return index<0 ? RATING_ORDER.length : index;
 };
-const compareProviders = (a,b) => ratingRank(a)-ratingRank(b) || a.localeCompare(b,'cs');
+const compareProviders = (a,b) => ratingRank(a)-ratingRank(b) || ui.intl.collator.compare(a,b);
 const validRating = (value,max) => {
   const number=ratingNumber(value);
   return number!==null && number>=0 && number<=max ? {value:number,max} : null;
 };
-const percentageLabel = rating => `${new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:1}).format(rating.value/rating.max*100)} %`;
 function ratingsFrom(meta,scores) {
   const ratings={};
   const add=(provider,value,max)=>{const rating=validRating(value,max);if(rating)ratings[provider]=rating;};
@@ -73,7 +73,7 @@ async function streamx(path, signal) {
     try { return await fetchJSON(`${base}${path}`,signal); }
     catch(error){ last=error; if(signal?.aborted)throw error; }
   }
-  throw last || new Error('Zdroj není dostupný');
+  throw last || new Error('Provider unavailable');
 }
 
 function validateMatch(item,candidate) {
@@ -110,45 +110,95 @@ async function findImdb(item, signal) {
 
 function fact(value) {
   if(value==null || value==='')return '—';
-  if(Array.isArray(value))return value.map(x=>typeof x==='string'?x:x?.label || x?.name || '').filter(Boolean).join(', ') || '—';
+  if(Array.isArray(value))return ui.intl.list.format(value.map(x=>typeof x==='string'?x:x?.label || x?.name || '').filter(Boolean)) || '—';
   if(typeof value==='string')return value.trim() || '—';
-  if(typeof value==='number')return String(value);
+  if(typeof value==='number')return ui.intl.number.format(value);
   if(typeof value==='object')return fact(value.name || value.label || value.value || value.rating);
   return '—';
 }
+const languageCodes = new Map(Object.entries({
+  arabic:'ar', cantonese:'yue', chinese:'zh', czech:'cs', danish:'da', dutch:'nl',
+  english:'en', finnish:'fi', french:'fr', german:'de', greek:'el', hebrew:'he',
+  hindi:'hi', hungarian:'hu', icelandic:'is', italian:'it', japanese:'ja', korean:'ko',
+  mandarin:'cmn', norwegian:'no', persian:'fa', polish:'pl', portuguese:'pt', russian:'ru',
+  slovak:'sk', spanish:'es', swedish:'sv', thai:'th', turkish:'tr', ukrainian:'uk'
+}));
+const regionCodes = new Map(Object.entries({
+  australia:'AU', austria:'AT', belgium:'BE', brazil:'BR', canada:'CA', china:'CN',
+  czechia:'CZ', 'czech republic':'CZ', denmark:'DK', finland:'FI', france:'FR',
+  germany:'DE', greece:'GR', 'hong kong':'HK', hungary:'HU', iceland:'IS',
+  india:'IN', ireland:'IE', italy:'IT', japan:'JP', mexico:'MX', netherlands:'NL',
+  'new zealand':'NZ', norway:'NO', poland:'PL', portugal:'PT', russia:'RU',
+  slovakia:'SK', 'south korea':'KR', spain:'ES', sweden:'SE', switzerland:'CH',
+  taiwan:'TW', turkey:'TR', ukraine:'UA', 'united kingdom':'GB', uk:'GB',
+  'united states':'US', 'united states of america':'US', usa:'US'
+}));
+function localizedFact(value, aliases, getName) {
+  const entries = typeof value === 'string' ? value.split(/\s*[,;|]\s*/) : asList(value);
+  const labels = entries.map(entry => {
+    const label = typeof entry === 'object'
+      ? firstText(entry?.code, entry?.iso_639_1, entry?.iso_3166_1, entry?.name, entry?.label) : text(entry);
+    return getName(aliases.get(label.toLowerCase()) ?? label) ?? label;
+  }).filter(Boolean);
+  return labels.length ? ui.intl.list.format(labels) : '—';
+}
+const languageName = code => /^[a-z]{2,3}(?:-[a-z]{4})?(?:-[a-z]{2}|-\d{3})?$/i.test(code)
+  ? ui.intl.languageNames.of(code) : undefined;
+const regionName = code => /^(?:[a-z]{2}|\d{3})$/i.test(code)
+  ? ui.intl.regionNames.of(code.toUpperCase()) : undefined;
 function localTime(value) {
   const str = text(value);
   if(!str)return '—';
   const match=str.match(/^(\d{4}-\d{2}-\d{2})/);
   if(match) {
     const date=new Date(`${match[1]}T12:00:00Z`);
-    return Number.isNaN(date.getTime())?str:new Intl.DateTimeFormat('cs-CZ',{dateStyle:'long',timeZone:'UTC'}).format(date);
+    return Number.isNaN(date.getTime())?str:ui.intl.date.format(date);
   }
   return str;
 }
 function firstImage(...choices) { return choices.map(imageFrom).find(Boolean) || null; }
-function sectionHeading(label) { return `<h3 class="online-heading">${escapeHtml(label)}</h3>`; }
-function renderCardsPeople(people) {
-  if(!people.length)return '<p class="online-empty">Z tohoto zdroje není obsazení dostupné.</p>';
+const tr = (key, values) => escapeHtml(t(key, values));
+const sectionHeading = key => `<h3 class="online-heading">${tr(key)}</h3>`;
+const empty = key => `<p class="online-empty">${tr(key)}</p>`;
+const loading = () => `<div class="online-section-loading"><span class="spinner" aria-hidden="true"></span><span>${tr('loading')}</span></div>`;
+const unavailable = () => `<p class="online-unavailable">${tr('unavailable')}</p>`;
+
+const crewJobs = new Map(Object.entries({
+  director: 'director', directing: 'director', writer: 'writer', writing: 'writer', screenplay: 'writer',
+  producer: 'producer', production: 'producer', 'executive producer': 'executiveProducer',
+  composer: 'composer', 'original music composer': 'composer', editor: 'editor', editing: 'editor',
+  creator: 'creator', cinematography: 'cinematography', 'director of photography': 'cinematography',
+  casting: 'casting', 'casting director': 'casting', 'production designer': 'productionDesign',
+  'production design': 'productionDesign', 'costume designer': 'costumeDesign', 'costume design': 'costumeDesign',
+  sound: 'sound', 'sound designer': 'sound', 'visual effects': 'visualEffects',
+  'visual effects supervisor': 'visualEffects', stunts: 'stunts', 'stunt coordinator': 'stunts'
+}));
+function renderCardsPeople(people, crew = false) {
+  if(!people.length)return empty(crew ? 'noCrew' : 'noCast');
   return `<div class="people-scroll">${people.slice(0,14).map(person=>{
     const name=text(person.name || person.person?.name || (typeof person==='string'?person:''));
     if(!name)return '';
     const pic=firstImage(person.image,person.person?.image?.medium,person.person?.image?.original);
-    const role=text(person.character?.name || person.roleLabel || person.character || (person.role==='cast'?'':person.role));
-    return `<div class="person-card">${pic?`<img loading="lazy" src="${escapeHtml(pic)}" alt="${escapeHtml(name)}">`:'<span class="person-placeholder" aria-hidden="true"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="36" r="19"/><path d="M11 95c0-25 15-40 39-40s39 15 39 40"/></svg></span>'}<strong>${escapeHtml(name)}</strong>${role?`<small>${escapeHtml(role)}</small>`:''}</div>`;
+    const role=text(person.character?.name || person.roleLabel || person.character || person.job || (person.role==='cast'?'':person.role));
+    const job = crew ? crewJobs.get(text(person.job).toLowerCase()) ?? crewJobs.get(role.toLowerCase()) : null;
+    return `<div class="person-card">${pic?`<img loading="lazy" src="${escapeHtml(pic)}" alt="${escapeHtml(name)}">`:'<span class="person-placeholder" aria-hidden="true"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="36" r="19"/><path d="M11 95c0-25 15-40 39-40s39 15 39 40"/></svg></span>'}<strong>${escapeHtml(name)}</strong>${role?`<small>${escapeHtml(job ? t(job) : role)}</small>`:''}</div>`;
   }).join('')}</div>`;
 }
 function recommendationName(meta) {
   const name=text(meta?.name || meta?.title);
   return name && !imdbPattern.test(name)?name:'';
 }
+function recommendationRelease(meta) {
+  const value = meta.releaseInfo || meta.year || meta.released;
+  return typeof value === 'number' ? String(value) : fact(value);
+}
 function renderRecs(metas) {
   const entries=asList(metas).filter(m=>imdbPattern.test(m.id || '')).slice(0,9);
-  if(!entries.length)return '<p class="online-empty">Doporučení nejsou pro tento titul dostupná.</p>';
+  if(!entries.length)return empty('noRecommendations');
   return `<div class="recommendations-scroll">${entries.map(m=>{
     const name=recommendationName(m);
     const poster=firstImage(m.poster,m.images?.poster);
-    return `<a class="recommendation-card${name?'':' recommendation-resolving'}" data-recommendation-id="${m.id}" href="https://www.imdb.com/title/${m.id}/" target="_blank" rel="noopener noreferrer" ${name?`aria-label="Otevřít ${escapeHtml(name)} na IMDb"`:'aria-label="Načítám název doporučení"'}>${poster?`<img loading="lazy" src="${escapeHtml(poster)}" alt="${name?`Plakát: ${escapeHtml(name)}`:'Plakát doporučeného titulu'}">`:'<div class="recommendation-placeholder" aria-hidden="true"><span class="spinner"></span></div>'}<strong>${name?escapeHtml(name):'<span class="text-placeholder">Načítám…</span>'}</strong><small>${name?escapeHtml(fact(m.releaseInfo || m.year)):''}</small></a>`;
+    return `<a class="recommendation-card${name?'':' recommendation-resolving'}" data-recommendation-id="${m.id}" href="https://www.imdb.com/title/${m.id}/" target="_blank" rel="noopener noreferrer" aria-label="${name ? tr('openOnImdb',{title:name}) : tr('recommendationLoading')}">${poster?`<img loading="lazy" src="${escapeHtml(poster)}" alt="${name ? tr('posterFor',{title:name}) : tr('recommendationPoster')}">`:'<div class="recommendation-placeholder" aria-hidden="true"><span class="spinner"></span></div>'}<strong>${name?escapeHtml(name):`<span class="text-placeholder">${tr('loading')}</span>`}</strong><small>${name?escapeHtml(recommendationRelease(m)):''}</small></a>`;
   }).join('')}</div>`;
 }
 /** A single poster in multiple sizes is one image, not a multi-poster gallery. */
@@ -159,13 +209,13 @@ function collectPictures(meta,poster,backdrop) {
     const url=imageFrom(field);
     if(url && !seen.has(url)){seen.add(url);output.push({name:label,url});}
   };
-  add('Plakát',poster);
-  add('Pozadí',backdrop);
-  add('Logo',meta.images?.logo || meta.logo);
+  add(t('poster'),poster);
+  add(t('backdrop'),backdrop);
+  add(t('logo'),meta.images?.logo || meta.logo);
   const alternatives=[
-    ['Další plakát',meta.images?.posters || meta.posters],
-    ['Další pozadí',meta.images?.backdrops || meta.images?.backgrounds || meta.backdrops],
-    ['Galerie',meta.images?.gallery || meta.gallery]
+    [t('anotherPoster'),meta.images?.posters || meta.posters],
+    [t('anotherBackdrop'),meta.images?.backdrops || meta.images?.backgrounds || meta.backdrops],
+    [t('galleryImage'),meta.images?.gallery || meta.gallery]
   ];
   for(const [label,images] of alternatives) {
     if(Array.isArray(images)) for(const im of images.slice(0,30))add(label,im);
@@ -178,15 +228,15 @@ function collectPictures(meta,poster,backdrop) {
 function popularityLabel(raw) {
   if (typeof raw === 'string') {
     const percent = raw.trim().match(/^(100|\d{1,2})(?:[.,](\d{1,2}))?\s*%$/);
-    if(percent) return `${percent[1]}${percent[2] ? ',' + percent[2] : ''} %`;
+    if(percent) return ui.intl.percent.format(Number([percent[1],percent[2]].filter(Boolean).join('.'))/100);
   }
   if (raw && typeof raw === 'object') {
     const percent = ratingNumber(raw.percent ?? raw.percentage);
     if(percent!==null && percent>=0 && percent<=100)
-      return `${new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:1}).format(percent)} %`;
+      return ui.intl.percent.format(percent/100);
     const rank = ratingNumber(raw.rank);
     if(Number.isSafeInteger(rank) && rank>=1)
-      return `${new Intl.NumberFormat('cs-CZ').format(rank)}. místo`;
+      return t('popularityRank',{rank});
   }
   return '—';
 }
@@ -207,9 +257,7 @@ function runtimeLabel(...candidates) {
       if(iso && (iso[1]||iso[2]))minutes=Number(iso[1]||0)*60+Number(iso[2]||0);
     }
     if(Number.isFinite(minutes) && minutes>0 && minutes<=3000) {
-      minutes=Math.round(minutes);
-      const hours=Math.floor(minutes/60), rest=minutes%60;
-      return hours ? `${hours} h${rest ? ` ${rest} min` : ''}` : `${rest} min`;
+      return ui.duration(minutes);
     }
   }
   return '—';
@@ -274,7 +322,7 @@ function initGallery(node, pictures) {
     const picture=pictures[current];
     dialog.querySelector('#galleryImage').src=picture.url;
     dialog.querySelector('#galleryImage').alt=picture.name;
-    dialog.querySelector('#galleryCaption').textContent=`${picture.name} · ${current+1} / ${pictures.length}`;
+    dialog.querySelector('#galleryCaption').textContent=t('imagePosition',{image:picture.name,current:current+1,total:pictures.length});
     dialog.querySelector('#galleryPrev').disabled=pictures.length<2;
     dialog.querySelector('#galleryNext').disabled=pictures.length<2;
   };
@@ -311,55 +359,53 @@ async function getTVMaze(item,signal) {
   const url=`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(name)}&embed=cast`;
   const raw=await fetchJSON(url,signal);
   const first=normalize(raw.name);
-  if(first!==normalize(name) && first!==normalize(item.title))throw new Error('TVmaze není jednoznačná shoda');
+  if(first!==normalize(name) && first!==normalize(item.title))throw new Error('TVmaze match is ambiguous');
   const year=yearOf(raw.premiered);
-  if(item.year && year && Math.abs(item.year-year)>1)throw new Error('TVmaze vrací jiný seriál');
+  if(item.year && year && Math.abs(item.year-year)>1)throw new Error('TVmaze returned a different series');
   const parsed=new DOMParser().parseFromString(String(raw.summary || ''),'text/html');
-  const synopsis=parsed.body.textContent || item.overview || 'Popis není dostupný.';
-  const meta={description:synopsis,releaseDate:raw.premiered,runtime:raw.averageRuntime?`${raw.averageRuntime} min`:'',language:raw.language,
+  const synopsis=parsed.body.textContent;
+  const meta={description:synopsis,releaseDate:raw.premiered,runtime:raw.averageRuntime,language:raw.language,
     country:raw.network?.country?.name || raw.webChannel?.country?.name,
     poster:raw.image?.original,background:null,popularity:null,
     cast:raw._embedded?.cast?.map(c=>({name:c.person?.name,image:c.person?.image?.medium,character:c.character?.name})) || []};
   return {meta,credits:{cast:meta.cast,crew:[]}};
 }
-const providerLabels={csfd:'ČSFD',tmdb:'TMDB',imdb:'IMDb',tvmaze:'TVmaze',trakt:'Trakt',metacritic:'Metacritic',rt:'Rotten Tomatoes',rt_audience:'RT diváci'};
-const loading=label=>`<div class="online-section-loading"><span class="spinner" aria-hidden="true"></span><span>Načítám ${escapeHtml(label)}…</span></div>`;
-const unavailable=label=>`<p class="online-unavailable">${escapeHtml(label)} se nepodařilo načíst.</p>`;
-
 function storedScores(item) {
   const entries=Object.entries(item.ratings||{}).filter(([,rating])=>rating && Number.isFinite(rating.value));
   entries.sort((a,b)=>compareProviders(a[0],b[0]));
   return new Map(entries.map(([provider,rating])=>[provider,{
-    label:providerLabels[provider] || provider,
-    value:percentageLabel(rating),
+    label:providerName(provider),
+    value:ratingPercent(rating),
     sample:rating.sample===true
   }]));
 }
 function renderScores(target,scores,pending=false,failed=false) {
   const entries=[...scores].sort((a,b)=>compareProviders(a[0],b[0]));
-  target.innerHTML=entries.length?`<div class="online-score-list">${entries.map(([provider,score])=>`<div class="${provider==='csfd'?'csfd':''}"><span>${escapeHtml(score.label)}</span><strong>${escapeHtml(score.value)}</strong>${score.sample?'<small>Demo, neověřeno</small>':''}</div>`).join('')}</div>${pending?'<p class="online-pending-note">Další online hodnocení se načítají…</p>':''}`:pending?loading('hodnocení'):failed?unavailable('Hodnocení'):'<p class="online-empty">Hodnocení není dostupné.</p>';
+  target.innerHTML=entries.length?`<div class="online-score-list">${entries.map(([provider,score])=>`<div class="${provider==='csfd'?'csfd':''}"><span>${escapeHtml(score.label)}</span><strong>${escapeHtml(score.value)}</strong>${score.sample?`<small>${tr('demoRatingShort')}</small>`:''}</div>`).join('')}</div>${pending?`<p class="online-pending-note">${tr('moreRatingsLoading')}</p>`:''}`:pending?loading():failed?unavailable():empty('noRatings');
 }
 function detailsFor(item,meta,scores) {
   const facts=meta.facts || {};
   const epCount=Array.isArray(meta.videos)?meta.videos.filter(v=>v && Number(v.season)>0).length:null;
   const details=[
-    ['Datum premiéry',localTime(meta.released || meta.releaseDate || meta.premiered || facts.releaseDate || meta.releaseInfo)],
-    ['Délka',runtimeLabel(meta.runtime,facts.runtimeMinutes,item.duration)],
-    ['Věková přístupnost',certificationLabel(meta.certification,facts.certification,scores?.metacritic?.contentRating)],
-    ['Jazyk',fact(meta.language || facts.languages)],['Popularita',popularityLabel(meta.popularity)],['Země',fact(facts.countries || meta.country)]
+    ['releaseDate',localTime(meta.released || meta.releaseDate || meta.premiered || facts.releaseDate || meta.releaseInfo)],
+    ['runtime',runtimeLabel(meta.runtime,facts.runtimeMinutes,item.duration)],
+    ['ageRating',certificationLabel(meta.certification,facts.certification,scores?.metacritic?.contentRating)],
+    ['language',localizedFact(meta.language || facts.languages, languageCodes, languageName)],
+    ['popularity',popularityLabel(meta.popularity)],
+    ['country',localizedFact(facts.countries || meta.country, regionCodes, regionName)]
   ];
-  if(item.type==='series')details.push(['Počet sérií',fact(Array.isArray(meta.seasons)?meta.seasons.length:item.seasons)],['Počet epizod',fact(epCount || item.episodes)]);
-  return `<div class="online-facts">${details.map(([label,value])=>`<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
+  if(item.type==='series')details.push(['seasons',fact(Array.isArray(meta.seasons)?meta.seasons.length:item.seasons)],['episodes',fact(epCount || item.episodes)]);
+  return `<div class="online-facts">${details.map(([label,value])=>`<div><span>${tr(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
 }
 function galleryMarkup(pictures) {
-  return pictures.length?`<div class="online-gallery">${pictures.map((pic,index)=>`<button class="gallery-thumb" type="button" data-gallery-index="${index}" aria-label="Otevřít obrázek: ${escapeHtml(pic.name)}"><img loading="lazy" alt="${escapeHtml(pic.name)}" src="${escapeHtml(pic.url)}"><span>${escapeHtml(pic.name)}</span></button>`).join('')}</div>`:'<p class="online-empty">Obrázky nejsou dostupné.</p>';
+  return pictures.length?`<div class="online-gallery">${pictures.map((pic,index)=>`<button class="gallery-thumb" type="button" data-gallery-index="${index}" aria-label="${tr('openImage',{image:pic.name})}"><img loading="lazy" alt="${escapeHtml(pic.name)}" src="${escapeHtml(pic.url)}"><span>${escapeHtml(pic.name)}</span></button>`).join('')}</div>`:empty('noImages');
 }
 function exactMetadata(type,id,signal) {
   const key=`${type}:${id}`;
   if(exactMetadataCache.has(key))return Promise.resolve(exactMetadataCache.get(key));
   return fetchJSON(`https://v3-cinemeta.strem.io/meta/${type}/${id}.json`,signal).then(raw=>{
     const meta=raw?.meta;
-    if(!meta || !recommendationName(meta))throw new Error('Metadata nemají použitelný název');
+    if(!meta || !recommendationName(meta))throw new Error('Metadata has no usable title');
     exactMetadataCache.set(key,meta);
     return meta;
   });
@@ -386,49 +432,57 @@ async function hydrateRecommendations(container,entries,declaredType,signal,isCu
       if(!meta){card.remove();continue;}
       const name=recommendationName(meta),poster=firstImage(meta.poster,meta.images?.poster);
       card.classList.remove('recommendation-resolving');
-      card.setAttribute('aria-label',`Otevřít ${name} na IMDb`);
-      card.innerHTML=`${poster?`<img loading="lazy" src="${escapeHtml(poster)}" alt="Plakát: ${escapeHtml(name)}">`:'<div class="recommendation-placeholder" aria-hidden="true">▶</div>'}<strong>${escapeHtml(name)}</strong><small>${escapeHtml(fact(meta.releaseInfo || meta.year || meta.released))}</small>`;
+      card.setAttribute('aria-label',t('openOnImdb',{title:name}));
+      card.innerHTML=`${poster?`<img loading="lazy" src="${escapeHtml(poster)}" alt="${tr('posterFor',{title:name})}">`:'<div class="recommendation-placeholder" aria-hidden="true">▶</div>'}<strong>${escapeHtml(name)}</strong><small>${escapeHtml(recommendationRelease(meta))}</small>`;
     }
   };
   await Promise.all(Array.from({length:Math.min(3,unresolved.length)},worker));
-  if(isCurrent() && !container.querySelector('.recommendation-card'))container.innerHTML='<p class="online-empty">Doporučení nejsou pro tento titul dostupná.</p>';
+  if(isCurrent() && !container.querySelector('.recommendation-card'))container.innerHTML=empty('noRecommendations');
 }
-function patchVisual(item,meta) {
+function patchVisual(meta,title) {
   const visual=document.querySelector('#detailVisual');
   if(!visual)return;
   const backdrop=firstImage(meta.images?.background,meta.background);
   const poster=firstImage(meta.images?.poster,meta.poster);
   if(backdrop && !visual.querySelector('.detail-backdrop'))visual.insertAdjacentHTML('afterbegin',`<img class="detail-backdrop" src="${escapeHtml(backdrop)}" alt="" aria-hidden="true">`);
-  if(poster){const original=visual.querySelector('.poster');if(original)original.outerHTML=`<img class="detail-poster" src="${escapeHtml(poster)}" alt="Plakát: ${escapeHtml(item.title)}">`;}
+  if(poster){const original=visual.querySelector('.poster');if(original)original.outerHTML=`<img class="detail-poster" src="${escapeHtml(poster)}" alt="${tr('posterFor',{title})}">`;}
 }
 function bindSectionAssets(node,pictures=[]) {
   initDragScrolling(node);
   if(pictures.length)initGallery(node,pictures);
   node.querySelectorAll('img').forEach(img=>img.addEventListener('error',()=>img.classList.add('image-failed'),{once:true}));
 }
-export async function renderOnlineDetails(item,node,{signal,isCurrent,onRatings}) {
+export async function renderOnlineDetails(item,node,{signal,isCurrent,onRatings,displayTitle=item.title}) {
   if(!node || signal?.aborted)return;
   const scores=storedScores(item);
   node.innerHTML=`
-    <section class="online-section">${sectionHeading('Hodnocení')}<div data-online="ratings"></div></section>
-    <section class="online-section">${sectionHeading('Přehled')}<div data-online="overview">${loading('přehled')}</div></section>
-    <section class="online-section">${sectionHeading('Další informace')}<div data-online="facts">${loading('další informace')}</div></section>
-    <section class="online-section">${sectionHeading('Obsazení')}<div data-online="cast">${loading('obsazení')}</div></section>
-    <section class="online-section">${sectionHeading('Tvůrci / štáb')}<div data-online="crew">${loading('tvůrce')}</div></section>
-    <section class="online-section">${sectionHeading('Plakáty a pozadí')}<div data-online="gallery">${loading('galerii')}</div></section>
-    <section class="online-section">${sectionHeading('Podobné a doporučené tituly')}<div data-online="recommendations">${loading('doporučení')}</div></section>`;
+    <section class="online-section">${sectionHeading('ratings')}<div data-online="ratings"></div></section>
+    <section class="online-section">${sectionHeading('overview')}<div data-online="overview">${loading()}</div></section>
+    <section class="online-section">${sectionHeading('additionalInfo')}<div data-online="facts">${loading()}</div></section>
+    <section class="online-section">${sectionHeading('cast')}<div data-online="cast">${loading()}</div></section>
+    <section class="online-section">${sectionHeading('crew')}<div data-online="crew">${loading()}</div></section>
+    <section class="online-section">${sectionHeading('gallery')}<div data-online="gallery">${loading()}</div></section>
+    <section class="online-section">${sectionHeading('recommendations')}<div data-online="recommendations">${loading()}</div></section>`;
   const section=name=>node.querySelector(`[data-online="${name}"]`);
   renderScores(section('ratings'),scores,true);
+  const storedOverview = item.overview
+    ? `<p class="online-overview">${escapeHtml(item.overview)}</p>` : unavailable();
+  const showStoredDetails = () => {
+    section('overview').innerHTML = storedOverview;
+    section('facts').innerHTML = detailsFor(item, {}, null);
+    section('gallery').innerHTML = unavailable();
+  };
   let imdb;
   try { imdb=await findImdb(item,signal); } catch { /* handled per section below */ }
   if(!isCurrent() || signal?.aborted)return;
   if(!imdb){
     renderScores(section('ratings'),scores,false,!scores.size);
-    for(const name of ['overview','facts','cast','crew','gallery','recommendations'])section(name).innerHTML=unavailable(name==='overview'?'Přehled':'Tato sekce');
+    showStoredDetails();
+    for(const name of ['cast','crew','recommendations'])section(name).innerHTML=unavailable();
     return;
   }
   const type=item.type;
-  let bestMeta=null,latestScores=null,credits=null;
+  let bestMeta=null,latestScores=null,credits=null,scoresPending=true;
   const applyMeta=(meta,rich=false)=>{
     if(!meta || !isCurrent() || signal?.aborted)return;
     if(!bestMeta)bestMeta=meta;
@@ -437,20 +491,24 @@ export async function renderOnlineDetails(item,node,{signal,isCurrent,onRatings}
       bestMeta={...bestMeta,...useful,images:{...(bestMeta.images||{}),...(meta.images||{})},facts:{...(bestMeta.facts||{}),...(meta.facts||{})}};
     }
     const active=bestMeta;
-    section('overview').innerHTML=`<p class="online-overview">${escapeHtml(firstText(active.description,active.wiki?.extract,item.overview) || 'Popis není dostupný.')}</p>`;
+    section('overview').innerHTML=`<p class="online-overview">${escapeHtml(firstText(active.description,active.wiki?.extract,item.overview) || t('noDescription'))}</p>`;
     section('facts').innerHTML=detailsFor(item,active,latestScores);
     const pictures=collectPictures(active,firstImage(active.images?.poster,active.poster),firstImage(active.images?.background,active.background));
     section('gallery').innerHTML=galleryMarkup(pictures);
     if(!credits){
       const cast=asList(active.cast).map(entry=>typeof entry==='object'?entry:{name:entry});
-      const crew=asList(active.director).map(entry=>typeof entry==='object'?entry:{name:entry,role:'Režie'});
+      const crew=asList(active.director).map(entry=>typeof entry==='object'?entry:{name:entry,role:'director'});
       if(cast.length)section('cast').innerHTML=renderCardsPeople(cast);
-      if(crew.length)section('crew').innerHTML=renderCardsPeople(crew);
+      if(crew.length)section('crew').innerHTML=renderCardsPeople(crew,true);
     }
-    patchVisual(item,active);bindSectionAssets(node,pictures);
+    patchVisual(active,displayTitle);bindSectionAssets(node,pictures);
     const onlineImdb=ratingNumber(active.imdbRating);
     const emitted=validRating(onlineImdb,10);
-    if(emitted){scores.set('imdb',{label:'IMDb',value:percentageLabel(emitted)});onRatings?.({imdb:emitted});renderScores(section('ratings'),scores,true);}
+    if(emitted){
+      scores.set('imdb',{label:providerName('imdb'),value:ratingPercent(emitted)});
+      onRatings?.({imdb:emitted});
+      renderScores(section('ratings'),scores,scoresPending);
+    }
   };
   const cinemetaPromise=fetchJSON(`https://v3-cinemeta.strem.io/meta/${type}/${imdb}.json`,signal);
   const metadataPromise=streamx(`/meta/${type}/${imdb}`,signal);
@@ -460,20 +518,24 @@ export async function renderOnlineDetails(item,node,{signal,isCurrent,onRatings}
   cinemetaPromise.then(raw=>applyMeta(raw?.meta,false)).catch(()=>{});
   metadataPromise.then(raw=>applyMeta(raw?.meta,true)).catch(()=>{});
   scoresPromise.then(raw=>{
-    if(!isCurrent() || signal?.aborted)return;latestScores=raw;
-    const values=[['imdb','IMDb',raw?.imdb?.rating,10],['rt','Rotten Tomatoes',raw?.rottenTomatoes?.critics?.score,100],['rt_audience','RT diváci',raw?.rottenTomatoes?.audience?.score,100],['metacritic','Metacritic',raw?.metacritic?.critics?.score,100]];
-    for(const [key,label,value,max] of values){const rating=validRating(value,max);if(rating)scores.set(key,{label,value:percentageLabel(rating)});}
+    if(!isCurrent() || signal?.aborted)return;
+    scoresPending=false;
+    latestScores=raw;
     const emitted=ratingsFrom(null,raw);
+    for(const [key,rating] of Object.entries(emitted))scores.set(key,{label:providerName(key),value:ratingPercent(rating)});
     if(Object.keys(emitted).length)onRatings?.(emitted);
     renderScores(section('ratings'),scores,false,!scores.size);
     if(bestMeta)section('facts').innerHTML=detailsFor(item,bestMeta,latestScores);
-  }).catch(()=>{if(isCurrent()&&!signal?.aborted)renderScores(section('ratings'),scores,false,!scores.size);});
+  }).catch(()=>{
+    scoresPending=false;
+    if(isCurrent()&&!signal?.aborted)renderScores(section('ratings'),scores,false,!scores.size);
+  });
   creditsPromise.then(raw=>{
     if(!isCurrent() || signal?.aborted)return;
     const cast=asList(raw?.cast),crew=asList(raw?.crew);
     if(cast.length || crew.length)credits=raw;
     if(cast.length)section('cast').innerHTML=renderCardsPeople(cast);
-    if(crew.length)section('crew').innerHTML=renderCardsPeople(crew);
+    if(crew.length)section('crew').innerHTML=renderCardsPeople(crew,true);
     bindSectionAssets(node);
   }).catch(()=>{});
   similarPromise.then(raw=>{
@@ -481,18 +543,18 @@ export async function renderOnlineDetails(item,node,{signal,isCurrent,onRatings}
     const entries=asList(raw?.metas).filter(meta=>imdbPattern.test(meta.id || '')).slice(0,9);
     section('recommendations').innerHTML=renderRecs(entries);bindSectionAssets(node);
     void hydrateRecommendations(section('recommendations'),entries,type,signal,isCurrent);
-  }).catch(()=>{if(isCurrent()&&!signal?.aborted)section('recommendations').innerHTML=unavailable('Doporučení');});
+  }).catch(()=>{if(isCurrent()&&!signal?.aborted)section('recommendations').innerHTML=unavailable();});
   const [cinemetaResult,metadataResult,creditsResult]=await Promise.allSettled([cinemetaPromise,metadataPromise,creditsPromise]);
   if(!isCurrent() || signal?.aborted)return;
   if(!bestMeta && item.type==='series'){
     const fallback=await getTVMaze(item,signal).catch(()=>null);
-    if(fallback && isCurrent() && !signal?.aborted){applyMeta(fallback.meta,true);credits=fallback.credits;section('cast').innerHTML=renderCardsPeople(asList(credits.cast));section('crew').innerHTML=renderCardsPeople(asList(credits.crew));node.insertAdjacentHTML('beforeend','<p class="online-credit">Seriálová data: <a href="https://www.tvmaze.com/api" target="_blank" rel="noopener noreferrer">TVmaze</a> (CC BY-SA)</p>');}
+    if(fallback && isCurrent() && !signal?.aborted){applyMeta(fallback.meta,true);credits=fallback.credits;section('cast').innerHTML=renderCardsPeople(asList(credits.cast));section('crew').innerHTML=renderCardsPeople(asList(credits.crew),true);node.insertAdjacentHTML('beforeend',`<p class="online-credit">${tr('tvmazeAttribution')} <a href="https://www.tvmaze.com/api" target="_blank" rel="noopener noreferrer">TVmaze</a> (CC BY-SA)</p>`);}
   }
-  if(!bestMeta)for(const name of ['overview','facts','gallery'])section(name).innerHTML=unavailable(name==='overview'?'Přehled':name==='gallery'?'Galerie':'Další informace');
-  if(creditsResult.status==='rejected' && !section('cast').querySelector('.people-scroll'))section('cast').innerHTML=unavailable('Obsazení');
-  if(creditsResult.status==='rejected' && !section('crew').querySelector('.people-scroll'))section('crew').innerHTML=unavailable('Tvůrci a štáb');
-  if(creditsResult.status==='fulfilled' && !section('cast').querySelector('.people-scroll'))section('cast').innerHTML='<p class="online-empty">Obsazení není z dostupných zdrojů k dispozici.</p>';
-  if(creditsResult.status==='fulfilled' && !section('crew').querySelector('.people-scroll'))section('crew').innerHTML='<p class="online-empty">Tvůrci a štáb nejsou z dostupných zdrojů k dispozici.</p>';
+  if(!bestMeta)showStoredDetails();
+  if(creditsResult.status==='rejected' && !section('cast').querySelector('.people-scroll'))section('cast').innerHTML=unavailable();
+  if(creditsResult.status==='rejected' && !section('crew').querySelector('.people-scroll'))section('crew').innerHTML=unavailable();
+  if(creditsResult.status==='fulfilled' && !section('cast').querySelector('.people-scroll'))section('cast').innerHTML=empty('noCast');
+  if(creditsResult.status==='fulfilled' && !section('crew').querySelector('.people-scroll'))section('crew').innerHTML=empty('noCrew');
   void cinemetaResult;void metadataResult;
 }
 

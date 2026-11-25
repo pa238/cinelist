@@ -6,6 +6,11 @@
       "id": "csfd-10135",
       "type": "movie",
       "title": "Forrest Gump",
+      "localizedTitles": {
+        "en": "Forrest Gump",
+        "de": "Forrest Gump",
+        "fr": "Forrest Gump"
+      },
       "original": "",
       "year": 1994,
       "duration": 142,
@@ -37,6 +42,11 @@
       "id": "csfd-2294",
       "type": "movie",
       "title": "Vykoupení z věznice Shawshank",
+      "localizedTitles": {
+        "en": "The Shawshank Redemption",
+        "de": "Die Verurteilten",
+        "fr": "Les Évadés"
+      },
       "original": "The Shawshank Redemption",
       "year": 1994,
       "duration": 142,
@@ -67,6 +77,11 @@
       "id": "csfd-8852",
       "type": "movie",
       "title": "Pulp Fiction: Historky z podsvětí",
+      "localizedTitles": {
+        "en": "Pulp Fiction",
+        "de": "Pulp Fiction",
+        "fr": "Pulp Fiction"
+      },
       "original": "Pulp Fiction",
       "year": 1994,
       "duration": 154,
@@ -97,6 +112,11 @@
       "id": "csfd-4711",
       "type": "movie",
       "title": "Pán prstenů: Společenstvo Prstenu",
+      "localizedTitles": {
+        "en": "The Lord of the Rings: The Fellowship of the Ring",
+        "de": "Der Herr der Ringe: Die Gefährten",
+        "fr": "Le Seigneur des anneaux : La Communauté de l'anneau"
+      },
       "original": "The Lord of the Rings: The Fellowship of the Ring",
       "year": 2001,
       "duration": 172,
@@ -128,6 +148,11 @@
       "id": "csfd-4713",
       "type": "movie",
       "title": "Pán prstenů: Dvě věže",
+      "localizedTitles": {
+        "en": "The Lord of the Rings: The Two Towers",
+        "de": "Der Herr der Ringe: Die zwei Türme",
+        "fr": "Le Seigneur des anneaux : Les Deux Tours"
+      },
       "original": "The Lord of the Rings: The Two Towers",
       "year": 2002,
       "duration": 172,
@@ -159,6 +184,11 @@
       "id": "csfd-4712",
       "type": "movie",
       "title": "Pán prstenů: Návrat krále",
+      "localizedTitles": {
+        "en": "The Lord of the Rings: The Return of the King",
+        "de": "Der Herr der Ringe: Die Rückkehr des Königs",
+        "fr": "Le Seigneur des anneaux : Le Retour du roi"
+      },
       "original": "The Lord of the Rings: The Return of the King",
       "year": 2003,
       "duration": 201,
@@ -190,6 +220,11 @@
       "id": "csfd-2292",
       "type": "movie",
       "title": "Zelená míle",
+      "localizedTitles": {
+        "en": "The Green Mile",
+        "de": "The Green Mile",
+        "fr": "La Ligne verte"
+      },
       "original": "The Green Mile",
       "year": 1999,
       "duration": 188,
@@ -221,6 +256,11 @@
       "id": "csfd-254156",
       "type": "movie",
       "title": "Počátek",
+      "localizedTitles": {
+        "en": "Inception",
+        "de": "Inception",
+        "fr": "Inception"
+      },
       "original": "Inception",
       "year": 2010,
       "duration": 148,
@@ -253,7 +293,12 @@
       "id": "csfd-227786",
       "type": "movie",
       "title": "Interstellar",
-      "original": "Flora's Letter",
+      "localizedTitles": {
+        "en": "Interstellar",
+        "de": "Interstellar",
+        "fr": "Interstellar"
+      },
+      "original": "Interstellar",
       "year": 2014,
       "duration": 169,
       "seasons": null,
@@ -284,6 +329,11 @@
       "id": "csfd-9499",
       "type": "movie",
       "title": "Matrix",
+      "localizedTitles": {
+        "en": "The Matrix",
+        "de": "Matrix",
+        "fr": "Matrix"
+      },
       "original": "The Matrix",
       "year": 1999,
       "duration": 136,
@@ -315,6 +365,11 @@
       "id": "csfd-2667",
       "type": "movie",
       "title": "Klub rváčů",
+      "localizedTitles": {
+        "en": "Fight Club",
+        "de": "Fight Club",
+        "fr": "Fight Club"
+      },
       "original": "Fight Club",
       "year": 1999,
       "duration": 139,
@@ -345,6 +400,11 @@
       "id": "csfd-2671",
       "type": "movie",
       "title": "Sedm",
+      "localizedTitles": {
+        "en": "Seven",
+        "de": "Sieben",
+        "fr": "Seven"
+      },
       "original": "Seven",
       "year": 1995,
       "duration": 127,
@@ -377,6 +437,11 @@
       "id": "csfd-223734",
       "type": "movie",
       "title": "Temný rytíř",
+      "localizedTitles": {
+        "en": "The Dark Knight",
+        "de": "The Dark Knight",
+        "fr": "The Dark Knight : Le Chevalier noir"
+      },
       "original": "The Dark Knight",
       "year": 2008,
       "duration": 152,
@@ -409,6 +474,11 @@
       "id": "csfd-8271",
       "type": "movie",
       "title": "Gladiátor",
+      "localizedTitles": {
+        "en": "Gladiator",
+        "de": "Gladiator",
+        "fr": "Gladiator"
+      },
       "original": "Gladiator",
       "year": 2000,
       "duration": 155,
@@ -440,6 +510,11 @@
       "id": "csfd-306731",
       "type": "movie",
       "title": "Nedotknutelní",
+      "localizedTitles": {
+        "en": "The Intouchables",
+        "de": "Ziemlich beste Freunde",
+        "fr": "Intouchables"
+      },
       "original": "The Intouchables",
       "year": 2011,
       "duration": 112,
@@ -471,6 +546,11 @@
       "id": "csfd-1644",
       "type": "movie",
       "title": "Kmotr",
+      "localizedTitles": {
+        "en": "The Godfather",
+        "de": "Der Pate",
+        "fr": "Le Parrain"
+      },
       "original": "The Godfather",
       "year": 1972,
       "duration": 175,
@@ -501,6 +581,11 @@
       "id": "csfd-1248",
       "type": "movie",
       "title": "Terminátor 2: Den zúčtování",
+      "localizedTitles": {
+        "en": "Terminator 2: Judgment Day",
+        "de": "Terminator 2 – Tag der Abrechnung",
+        "fr": "Terminator 2 : Le Jugement dernier"
+      },
       "original": "Terminator 2: Judgment Day",
       "year": 1991,
       "duration": 137,
@@ -532,6 +617,11 @@
       "id": "csfd-4570",
       "type": "movie",
       "title": "Pelíšky",
+      "localizedTitles": {
+        "en": "Cosy Dens",
+        "de": "Kuschelnester",
+        "fr": "Pelíšky"
+      },
       "original": "Cosy Dens",
       "year": 1999,
       "duration": 116,
@@ -562,6 +652,11 @@
       "id": "csfd-8653",
       "type": "movie",
       "title": "Schindlerův seznam",
+      "localizedTitles": {
+        "en": "Schindler's List",
+        "de": "Schindlers Liste",
+        "fr": "La Liste de Schindler"
+      },
       "original": "Schindler's List",
       "year": 1993,
       "duration": 195,
@@ -593,6 +688,11 @@
       "id": "csfd-235492",
       "type": "movie",
       "title": "Prokletý ostrov",
+      "localizedTitles": {
+        "en": "Shutter Island",
+        "de": "Shutter Island",
+        "fr": "Shutter Island"
+      },
       "original": "Shutter Island",
       "year": 2010,
       "duration": 138,
@@ -624,6 +724,11 @@
       "id": "csfd-263138",
       "type": "series",
       "title": "Hra o trůny",
+      "localizedTitles": {
+        "en": "Game of Thrones",
+        "de": "Game of Thrones",
+        "fr": "Game of Thrones"
+      },
       "original": "Game of Thrones",
       "year": 2011,
       "duration": null,
@@ -656,6 +761,11 @@
       "id": "csfd-237486",
       "type": "series",
       "title": "Perníkový táta",
+      "localizedTitles": {
+        "en": "Breaking Bad",
+        "de": "Breaking Bad",
+        "fr": "Breaking Bad"
+      },
       "original": "Breaking Bad",
       "year": 2008,
       "duration": null,
@@ -687,6 +797,11 @@
       "id": "csfd-68928",
       "type": "series",
       "title": "Přátelé",
+      "localizedTitles": {
+        "en": "Friends",
+        "de": "Friends",
+        "fr": "Friends"
+      },
       "original": "Friends",
       "year": 1994,
       "duration": null,
@@ -717,6 +832,11 @@
       "id": "csfd-72489",
       "type": "series",
       "title": "Simpsonovi",
+      "localizedTitles": {
+        "en": "The Simpsons",
+        "de": "Die Simpsons",
+        "fr": "Les Simpson"
+      },
       "original": "The Simpsons",
       "year": 1989,
       "duration": null,
@@ -747,6 +867,11 @@
       "id": "csfd-234260",
       "type": "series",
       "title": "Teorie velkého třesku",
+      "localizedTitles": {
+        "en": "The Big Bang Theory",
+        "de": "The Big Bang Theory",
+        "fr": "The Big Bang Theory"
+      },
       "original": "The Big Bang Theory",
       "year": 2007,
       "duration": null,
@@ -777,6 +902,11 @@
       "id": "csfd-221411",
       "type": "series",
       "title": "Jak jsem poznal vaši matku",
+      "localizedTitles": {
+        "en": "How I Met Your Mother",
+        "de": "How I Met Your Mother",
+        "fr": "How I Met Your Mother"
+      },
       "original": "How I Met Your Mother",
       "year": 2005,
       "duration": null,
@@ -807,6 +937,11 @@
       "id": "csfd-683975",
       "type": "series",
       "title": "Černobyl",
+      "localizedTitles": {
+        "en": "Chernobyl",
+        "de": "Chernobyl",
+        "fr": "Chernobyl"
+      },
       "original": "Chernobyl",
       "year": 2019,
       "duration": null,
@@ -837,6 +972,11 @@
       "id": "csfd-430582",
       "type": "series",
       "title": "Stranger Things",
+      "localizedTitles": {
+        "en": "Stranger Things",
+        "de": "Stranger Things",
+        "fr": "Stranger Things"
+      },
       "original": "",
       "year": 2016,
       "duration": null,
@@ -871,6 +1011,11 @@
       "id": "csfd-281729",
       "type": "series",
       "title": "Sherlock",
+      "localizedTitles": {
+        "en": "Sherlock",
+        "de": "Sherlock",
+        "fr": "Sherlock"
+      },
       "original": "",
       "year": 2010,
       "duration": null,
@@ -902,6 +1047,11 @@
       "id": "csfd-198118",
       "type": "series",
       "title": "Kancl",
+      "localizedTitles": {
+        "en": "The Office",
+        "de": "The Office",
+        "fr": "The Office"
+      },
       "original": "The Office",
       "year": 2005,
       "duration": null,
@@ -931,6 +1081,11 @@
       "id": "csfd-215295",
       "type": "series",
       "title": "Dr. House",
+      "localizedTitles": {
+        "en": "House",
+        "de": "Dr. House",
+        "fr": "Dr House"
+      },
       "original": "House M.D.",
       "year": 2004,
       "duration": null,
@@ -960,6 +1115,11 @@
       "id": "csfd-224291",
       "type": "series",
       "title": "Dexter",
+      "localizedTitles": {
+        "en": "Dexter",
+        "de": "Dexter",
+        "fr": "Dexter"
+      },
       "original": "",
       "year": 2006,
       "duration": null,
@@ -992,6 +1152,11 @@
       "id": "csfd-221060",
       "type": "series",
       "title": "Útěk z vězení",
+      "localizedTitles": {
+        "en": "Prison Break",
+        "de": "Prison Break",
+        "fr": "Prison Break"
+      },
       "original": "Prison Break",
       "year": 2005,
       "duration": null,
@@ -1024,6 +1189,11 @@
       "id": "csfd-187968",
       "type": "series",
       "title": "Ztraceni",
+      "localizedTitles": {
+        "en": "Lost",
+        "de": "Lost",
+        "fr": "Lost : Les Disparus"
+      },
       "original": "Lost",
       "year": 2004,
       "duration": null,
@@ -1058,6 +1228,11 @@
       "id": "csfd-366575",
       "type": "series",
       "title": "Volejte Saulovi",
+      "localizedTitles": {
+        "en": "Better Call Saul",
+        "de": "Better Call Saul",
+        "fr": "Better Call Saul"
+      },
       "original": "Better Call Saul",
       "year": 2015,
       "duration": null,
@@ -1088,6 +1263,11 @@
       "id": "csfd-268090",
       "type": "series",
       "title": "Živí mrtví",
+      "localizedTitles": {
+        "en": "The Walking Dead",
+        "de": "The Walking Dead",
+        "fr": "The Walking Dead"
+      },
       "original": "The Walking Dead",
       "year": 2010,
       "duration": null,
@@ -1119,6 +1299,11 @@
       "id": "csfd-330877",
       "type": "series",
       "title": "Gangy z Birminghamu",
+      "localizedTitles": {
+        "en": "Peaky Blinders",
+        "de": "Peaky Blinders",
+        "fr": "Peaky Blinders"
+      },
       "original": "Peaky Blinders",
       "year": 2013,
       "duration": null,
@@ -1149,6 +1334,11 @@
       "id": "csfd-214772",
       "type": "series",
       "title": "Černé zrcadlo",
+      "localizedTitles": {
+        "en": "Black Mirror",
+        "de": "Black Mirror",
+        "fr": "Black Mirror"
+      },
       "original": "Black Mirror",
       "year": 2011,
       "duration": null,
@@ -1182,6 +1372,11 @@
       "id": "csfd-56207",
       "type": "series",
       "title": "Narcos",
+      "localizedTitles": {
+        "en": "Narcos",
+        "de": "Narcos",
+        "fr": "Narcos"
+      },
       "original": "",
       "year": 2015,
       "duration": null,
@@ -1213,6 +1408,11 @@
       "id": "csfd-322131",
       "type": "series",
       "title": "Vikingové",
+      "localizedTitles": {
+        "en": "Vikings",
+        "de": "Vikings",
+        "fr": "Vikings"
+      },
       "original": "Vikings",
       "year": 2013,
       "duration": null,

@@ -7,7 +7,7 @@ from pathlib import Path
 import secrets
 import threading
 
-from import_csfd import run_import, scan_csv, scan_text
+from import_csfd import import_error_details, run_import, scan_csv, scan_text
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = Path(__file__).resolve().parent
@@ -34,7 +34,8 @@ class LocalAdmin(ThreadingHTTPServer):
 
     def add_event(self, event):
         with self.lock:
-            self.job['events'] = (self.job['events']+[event['message']])[-100:]
+            entry = {key: event[key] for key in ('code', 'values', 'index', 'total')}
+            self.job['events'] = (self.job['events'] + [entry])[-100:]
             if event.get('index') is not None:
                 self.job['progress'] = max(0, event['index'] - (1 if event.get('stage') == 'loading' else 0))
             if event.get('total') is not None:
@@ -42,13 +43,13 @@ class LocalAdmin(ThreadingHTTPServer):
 
     def start_import(self, mode, contents, refresh):
         if mode not in ('txt','csv') or not isinstance(contents,str) or len(contents) > 1500000 or not isinstance(refresh,bool):
-            return False, 'Povoleno je pouze CSV nebo prostý text s ČSFD URL.'
+            return False, 'invalidImport'
         links,ignored = scan_csv(contents) if mode=='csv' else scan_text(contents)
         if not links:
-            return False, 'Ve vstupu nebyla nalezena platná URL filmu/seriálu na ČSFD.'
+            return False, 'noUrls'
         with self.lock:
             if self.job['status']=='running':
-                return False, 'Předchozí import stále běží.'
+                return False, 'importBusy'
             self.job={'status':'running','events':[], 'progress':0, 'total':len(set(links)), 'summary':None}
         def worker():
             try:
@@ -59,10 +60,13 @@ class LocalAdmin(ThreadingHTTPServer):
                     omdb_key=os.environ.get('OMDB_API_KEY',''),on_event=self.add_event)
                 self.update(status='finished', summary=summary)
             except Exception as e:
-                self.add_event({'message':f'Import přerušen: {type(e).__name__}: {str(e)[:220]}', 'stage':'error'})
+                self.add_event({
+                    'code': 'eventInterrupted', 'values': {'error': import_error_details(e)},
+                    'index': None, 'total': None
+                })
                 self.update(status='error')
         threading.Thread(target=worker, daemon=True).start()
-        return True, 'Import spuštěn.'
+        return True, 'importStarted'
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -91,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def check_host(self):
         if not self.allowed_host():
-            self.json(403,{'error':'Nepovolená adresa.'})
+            self.json(403,{'error':'invalidHost'})
             return False
         return True
 
@@ -100,33 +104,34 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ('/','/index.html'):
             data=(TOOL/'admin.html').read_text(encoding='utf-8').replace('%%LOCAL_TOKEN%%',self.server.token)
             self.write(200,data.encode('utf-8'),'text/html; charset=utf-8')
-        elif self.path in ('/admin.css','/admin.js'):
-            name=self.path[1:]
-            media='text/css; charset=utf-8' if name.endswith('.css') else 'text/javascript; charset=utf-8'
-            self.write(200,(TOOL/name).read_bytes(),media)
+        elif self.path in ('/admin.css', '/admin.mjs', '/admin-messages.mjs', '/i18n.mjs', '/genres.mjs'):
+            name = self.path[1:]
+            directory = ROOT / 'docs' if name in ('i18n.mjs', 'genres.mjs') else TOOL
+            media = 'text/css' if name.endswith('.css') else 'text/javascript'
+            self.write(200, (directory / name).read_bytes(), f'{media}; charset=utf-8')
         elif self.path=='/api/status':
-            if not self.authorized():return self.json(403,{'error':'Nepovolený přístup.'})
+            if not self.authorized():return self.json(403,{'error':'unauthorized'})
             self.json(200,self.server.read_status())
         else:
-            self.json(404,{'error':'Nenalezeno.'})
+            self.json(404,{'error':'notFound'})
 
     def do_POST(self):
         if not self.check_host():return
         expected=(f'http://127.0.0.1:{self.server.server_port}',f'http://localhost:{self.server.server_port}')
         if self.headers.get('Origin') not in expected or not self.authorized():
-            return self.json(403,{'error':'Nepovolený přístup.'})
-        if self.path!='/api/import':return self.json(404,{'error':'Nenalezeno.'})
+            return self.json(403,{'error':'unauthorized'})
+        if self.path!='/api/import':return self.json(404,{'error':'notFound'})
         if not self.headers.get('Content-Type','').startswith('application/json'):
-            return self.json(415,{'error':'Očekávám JSON.'})
+            return self.json(415,{'error':'jsonRequired'})
         try:
             size=int(self.headers.get('Content-Length','0'))
             if size < 2 or size > 2_000_000:
-                return self.json(413,{'error':'Soubor je příliš velký.'})
+                return self.json(413,{'error':'fileTooLarge'})
             payload=json.loads(self.rfile.read(size))
-            ok,msg=self.server.start_import(payload.get('mode'),payload.get('content'),payload.get('refresh',False))
-            self.json(202 if ok else 400,{'message':msg})
-        except (ValueError,UnicodeDecodeError,AttributeError) as e:
-            self.json(400,{'error':f'Neplatný vstup: {type(e).__name__}'})
+            ok,code=self.server.start_import(payload.get('mode'),payload.get('content'),payload.get('refresh',False))
+            self.json(202 if ok else 400,{'message' if ok else 'error': code})
+        except (ValueError, AttributeError):
+            self.json(400, {'error': 'invalidInput'})
 
 
 def main():

@@ -469,7 +469,24 @@ html[data-theme="light"] .demo-feedback.error { color:#b31220; }
 .poster.generic { background:radial-gradient(ellipse at 50% 24%,rgba(229,9,20,.33),transparent 60%),linear-gradient(145deg,#18191f,#24232b 58%,#101115); }
 .poster.generic .poster-title { font-size:clamp(12px,1.7vw,21px); line-height:1.1; overflow-wrap:anywhere; }
 
-.lock-theme-button { position:absolute; right:0; top:0; z-index:2; background:var(--surface); }
+.lock-tools { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-bottom:12px; }
+.lock-tools .round-btn { background:var(--surface); }
+.language-select {
+  max-width:100%; min-height:36px; padding:5px 6px; border:1px solid var(--border);
+  border-radius:10px; background:var(--surface); color:var(--text); font:inherit;
+  font-size:12px; font-weight:700; cursor:pointer;
+}
+.language-select:focus-visible { outline:2px solid var(--red-bright); outline-offset:2px; }
+.desktop-nav a { white-space:nowrap; }
+.header-search { min-width:0; }
+.header-tools .round-btn, .header-tools .user-avatar { flex:none; }
+@media (min-width:951px) and (max-width:1150px) {
+  .desktop-nav a { padding-inline:8px; }
+  .header-search { width:178px; }
+}
+@media (max-width:360px) {
+  .header-inner { width:calc(100% - 24px); }
+}
 
 /* CINELIST 3.0: compact, random, keyboard-accessible film selector. */
 .database-meta { display:flex; align-items:center; justify-content:flex-end; gap:7px; margin:22px 3px 9px; color:var(--muted); font-size:11px; font-weight:650; }

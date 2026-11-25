@@ -1,12 +1,13 @@
 # CineList agent guide
 
-CineList is a Czech-language watchlist for movies and TV series. The public site is a static catalogue with a built-in demo and a passphrase-protected library. A local Python importer builds the library from ČSFD links, and a Node.js script encrypts it for publishing.
+CineList is a multilingual watchlist for movies and TV series. The public site is a static catalogue with a built-in demo and a passphrase-protected library. A local Python importer builds the library from ČSFD links, and a Node.js script encrypts it for publishing.
 
 ## Repository map
 
 | Path | Responsibility |
 | --- | --- |
-| `docs/index.html`, `docs/styles.css`, `docs/app.js` | Public UI, catalogue filters and sorting, demo loading, and browser decryption |
+| `docs/index.html`, `docs/styles.css`, `docs/app.mjs` | Public UI, catalogue filters and sorting, demo loading, and browser decryption |
+| `docs/i18n.mjs`, `docs/site-messages.mjs`, `docs/genres.mjs`, `tools/admin-messages.mjs` | Language selection, locale formatting, and interface translations |
 | `docs/online-details.mjs`, `docs/api-cache.mjs`, `docs/sw.js` | Online metadata and artwork, public JSON cache, and image-only service worker cache |
 | `docs/demo-movies.json`, `docs/movies.enc.json` | Public demo fixture and generated encrypted library |
 | `tools/import_csfd.py` | ČSFD URL and CSV parsing, metadata enrichment, and library merging |
@@ -28,7 +29,7 @@ For importer work, run `./start-import.sh` as a regular Linux user and open `htt
 ## Implementation conventions
 
 - Use the existing vanilla HTML, CSS, and JavaScript. Keep the public site deployable without a build step or a server application.
-- Write user-facing text in Czech. For UI changes, preserve keyboard access, visible focus, responsive layouts, and reduced-motion behavior.
+- Provide new web interface text in English, Czech, German, and French. For UI changes, preserve keyboard access, visible focus, responsive layouts, and reduced-motion behavior.
 - Keep imported and third-party values on existing safe rendering paths. Escape values interpolated into HTML and validate external URLs before rendering them.
 - Treat `cinelist-library` v1 and `cinelist-encrypted` v1 as compatibility contracts. For format changes, check the demo, importer, encryptor, and browser reader together. Preserve stable IDs, existing watch statuses during re-import, and atomic file writes.
 - Preserve request cancellation when the user closes a detail view, switches libraries, or locks the catalogue. Render available catalogue data when providers time out or return no match.
@@ -46,7 +47,7 @@ For importer work, run `./start-import.sh` as a regular Linux user and open `htt
 The repository has no configured test runner. Run the relevant syntax checks and smoke-test the behavior you changed.
 
 ```sh
-for file in docs/*.js docs/*.mjs tools/*.js tools/*.mjs; do
+for file in docs/*.js docs/*.mjs tools/*.mjs; do
   node --check "$file" || exit 1
 done
 python3 -m py_compile tools/import_csfd.py tools/admin_server.py

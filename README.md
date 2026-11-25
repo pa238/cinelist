@@ -8,6 +8,7 @@ A personal watchlist for movies and TV series. Browse the built-in demo or impor
 
 - Search by title, filter by genre or watch status, and sort by rating, release year, or runtime.
 - Switch between grid and list views and between light and dark themes.
+- Use the catalogue and local importer in Czech, English, German, or French. The interface starts in Czech for browsers set to Czech and in English otherwise. The language selector remembers your choice on each site.
 - Explore random picks from your collection and see statistics for movies, series, seasons, and episodes.
 - View posters, cast, artwork, and ratings from online sources when available.
 - Host the read-only catalogue as a static site built with HTML, CSS, and vanilla JavaScript.

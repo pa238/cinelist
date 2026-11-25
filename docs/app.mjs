@@ -1,4 +1,5 @@
-'use strict';
+import { ui, t, providerName, ratingPercent, officialTmdbNotice } from './site-messages.mjs?v=1.2';
+import { genreLabel } from './genres.mjs?v=1.2';
 
 // CINELIST: private media remains encrypted; the public demo is fetched only on request.
 // Both library modes are parsed and rendered only in browser memory.
@@ -6,13 +7,14 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 const entity = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const providerNames = {csfd:'ČSFD',tmdb:'TMDB',imdb:'IMDb',tvmaze:'TVmaze',trakt:'Trakt',metacritic:'Metacritic',rt:'Rotten Tomatoes',rt_audience:'RT diváci'};
 const ratingOrder = ['csfd','imdb','metacritic','rt','rt_audience'];
 const ratingProviderSort = (a,b) => {
   const ai=ratingOrder.indexOf(a),bi=ratingOrder.indexOf(b);
-  return (ai<0?ratingOrder.length:ai)-(bi<0?ratingOrder.length:bi) || a.localeCompare(b,'cs');
+  return (ai<0?ratingOrder.length:ai)-(bi<0?ratingOrder.length:bi) || ui.intl.collator.compare(a,b);
 };
 const allowedArts = new Set(['art-a','art-b','art-c','art-d','art-e','art-f']);
+const legacyPosterHeaders = new Map([['tv series', 'seriesItem'], ['feature film', 'featureFilm']]);
+const demoTitleLanguages = ['en', 'de', 'fr'];
 const MAX_LIBRARY_BYTES = 20*1024*1024;
 const state = {type:'all',genre:'all',status:'all',sort:'csfd',query:'',layout:'grid'};
 let media = [];
@@ -30,6 +32,7 @@ let detailCounter = 0;
 let ratingsController = null;
 let ratingsSession = 0;
 let databaseLastModified = null;
+let databaseStamp = null;
 // Online artwork is never merged into the decrypted library or published to Git.
 const artworkById=new Map();
 const artworkPending=new Set();
@@ -44,17 +47,30 @@ function safeUrl(value) {
   try { const u = new URL(value); return u.protocol === 'https:' ? u.href : null; }
   catch { return null; }
 }
-function formatMinutes(value) {
-  return Number.isFinite(value) && value > 0 ? `${Math.floor(value/60)} h ${String(value%60).padStart(2,'0')} min` : '—';
+const formatMinutes = value => ui.duration(value, true);
+const numberOrDash = value => Number.isFinite(value) ? ui.intl.number.format(value) : '—';
+const displayGenre = value => genreLabel(value, ui.language);
+const typeLabel = item => t(item.type === 'movie' ? 'movie' : 'seriesItem');
+
+function displayTitle(item) {
+  if (!item.localizedTitles || ui.language === 'cs') return item.title;
+  return item.localizedTitles[ui.language] || item.localizedTitles.en || item.original || item.title;
+}
+function secondaryTitle(item, title) {
+  if (!item.localizedTitles) return item.original;
+  if (!item.original || item.original.localeCompare(title, ui.language, {sensitivity:'accent'}) === 0) return null;
+  return item.original;
+}
+const byName = (a,b) => ui.intl.collator.compare(displayTitle(a),displayTitle(b));
+
+function seriesCounts(item) {
+  const seasons = item.seasons == null ? t('unknownSeasons') : t('seasonCount', { count: item.seasons });
+  const episodes = item.episodes == null ? t('unknownEpisodes') : t('episodeCount', { count: item.episodes });
+  return `${seasons} · ${episodes}`;
 }
 function ratingFor(item, provider) {
   const r = item.ratings?.[provider];
   return r && Number.isFinite(r.value) ? r : null;
-}
-function ratingLabel(provider, rating) {
-  if (!rating) return '—';
-  const percentage=rating.value/rating.max*100;
-  return `${new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:1}).format(percentage)} %`;
 }
 // Legacy ČSFD imports sometimes included the HTML "více" expand link.
 // Clean the in-memory value immediately, even before users re-encrypt their database.
@@ -62,32 +78,36 @@ function cleanOriginal(value) {
   return String(value ?? '').trim().replace(/\s+(?:více|vice)\s*$/i, '').trim();
 }
 function statusLabel(status) {
-  return {watchlist:'Chci vidět',download:'Ke stažení',watching:'Rozkoukáno',watched:'Viděno'}[status] || 'V seznamu';
+  return t({watchlist:'statusWatchlist',download:'statusDownload',watching:'statusWatching',watched:'statusWatched'}[status] ?? 'statusListed');
 }
-function poster(item) {
+function poster(item, title) {
   const art = allowedArts.has(item.art) ? item.art : 'generic';
   let shape = '';
   if (art === 'art-a') shape = '<div class="shape"></div><div class="poster-deco-num" aria-hidden="true">7</div>';
   if (art === 'art-b') shape = '<div class="shape one"></div><div class="shape two"></div><div class="shape three"></div>';
   if (['art-c','art-d','art-e','art-f'].includes(art)) shape = '<div class="shape one"></div><div class="shape two"></div>';
-  const headline = entity(item.posterTitle || item.title);
-  const top = entity(item.posterHeader || (item.type === 'series' ? 'TV SERIES' : 'FEATURE FILM'));
+  const headline = entity(item.localizedTitles ? title : item.posterTitle || title);
+  const storedHeader = item.posterHeader.trim();
+  const legacyKey = legacyPosterHeaders.get(storedHeader.toLowerCase());
+  const defaultKey = item.type === 'series' ? 'seriesItem' : 'featureFilm';
+  const top = entity(storedHeader && !legacyKey ? storedHeader : t(legacyKey ?? defaultKey).toLocaleUpperCase(ui.language));
   const live=artworkById.get(item.id)?.poster;
-  return `<div class="poster ${art}" data-poster-id="${entity(item.id)}" role="img" aria-label="Plakát: ${entity(item.title)}"><div class="poster-head">${top}</div>${shape}<div class="poster-title">${headline}</div>${live?`<img class="poster-live" loading="lazy" decoding="async" alt="" src="${entity(live)}">`:''}</div>`;
+  return `<div class="poster ${art}" data-poster-id="${entity(item.id)}" role="img" aria-label="${entity(t('posterFor', {title}))}"><div class="poster-head">${top}</div>${shape}<div class="poster-title">${headline}</div>${live?`<img class="poster-live" loading="lazy" decoding="async" alt="" src="${entity(live)}">`:''}</div>`;
 }
 function itemCard(item) {
-  const typeLabel = item.type === 'movie' ? 'Film' : 'Seriál';
-  const meta = item.type === 'movie' ? formatMinutes(item.duration) : `${item.seasons ?? '—'} sérií · ${item.episodes ?? '—'} epizod`;
+  const title = displayTitle(item);
+  const original = secondaryTitle(item, title);
+  const meta = item.type === 'movie' ? formatMinutes(item.duration) : seriesCounts(item);
   const orderedProviders=Object.keys(item.ratings||{}).sort(ratingProviderSort);
   const ratings = orderedProviders.filter(p => ratingFor(item,p)).map((p) => {
     const r = ratingFor(item,p);
-    const provider=providerNames[p] || p;
-    const title = r.sample ? 'Demonstrační hodnocení, není ověřeno' : `Hodnocení ${provider}`;
-    return `<span class="rating ${p === 'csfd' ? 'csfd' : ''}" title="${entity(title)}"><span class="rating-name">${entity(provider)}</span><span class="rating-score">${ratingLabel(p,r)}${r.sample ? '<span class="rating-demo">*</span>' : ''}</span></span>`;
+    const provider=providerName(p);
+    const label = r.sample ? t('demoRating') : t('providerRating',{provider});
+    return `<span class="rating ${p === 'csfd' ? 'csfd' : ''}" title="${entity(label)}"><span class="rating-name">${entity(provider)}</span><span class="rating-score">${entity(ratingPercent(r))}${r.sample ? '<span class="rating-demo">*</span>' : ''}</span></span>`;
   }).join('');
-  return `<article class="media-card" data-id="${entity(item.id)}" role="button" tabindex="0" aria-label="Otevřít detail: ${entity(item.title)}">
-    <div class="card-main">${poster(item)}<div class="card-info"><div class="card-topline"><span class="media-type">${typeLabel}</span><span class="status">${statusLabel(item.status)}</span></div><h3>${entity(item.title)}</h3><div class="card-original">${entity(item.original)}</div><div class="card-meta"><span>${item.year ?? '—'}</span><span class="sep"></span><span>${entity(meta)}</span></div><div class="card-genres">${item.genres.map(g => `<span>${entity(g)}</span>`).join('')}</div></div></div>
-    <div class="card-bottom"><div class="ratings">${ratings || '<span class="rating-name">Hodnocení není k dispozici</span>'}</div><span class="card-arrow">${icon('arrow')}</span></div>
+  return `<article class="media-card" data-id="${entity(item.id)}" role="button" tabindex="0" aria-label="${entity(t('openDetails', {title}))}">
+    <div class="card-main">${poster(item, title)}<div class="card-info"><div class="card-topline"><span class="media-type">${entity(typeLabel(item))}</span><span class="status">${entity(statusLabel(item.status))}</span></div><h3>${entity(title)}</h3>${original === null ? '' : `<div class="card-original">${entity(original)}</div>`}<div class="card-meta"><span>${item.year ?? '—'}</span><span class="sep"></span><span>${entity(meta)}</span></div><div class="card-genres">${item.genres.map(g => `<span>${entity(displayGenre(g))}</span>`).join('')}</div></div></div>
+    <div class="card-bottom"><div class="ratings">${ratings || `<span class="rating-name">${entity(t('noRatings'))}</span>`}</div><span class="card-arrow">${icon('arrow')}</span></div>
   </article>`;
 }
 function normalize(text) { return String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
@@ -97,9 +117,9 @@ function filtered() {
     (state.type === 'all' || m.type === state.type) &&
     (state.status === 'all' || m.status === state.status) &&
     (state.genre === 'all' || (state.genre === '90plus' ? (ratingFor(m,'csfd')?.value ?? -1) >= 90 : m.genres.includes(state.genre))) &&
-    (!q || normalize(`${m.title} ${m.original} ${m.genres.join(' ')} ${m.year}`).includes(q))
+    (!q || normalize(`${m.title} ${m.original} ${m.genres.join(' ')} ${m.genres.map(displayGenre).join(' ')} ${m.year}`).includes(q) ||
+      (m.localizedTitles && Object.values(m.localizedTitles).some(title => normalize(title).includes(q))))
   );
-  const byName = (a,b) => a.title.localeCompare(b.title, 'cs');
   const byRating = (a,b,key) => {
     const av=ratingFor(a,key)?.value,bv=ratingFor(b,key)?.value;
     if(av==null && bv==null)return byName(a,b);
@@ -130,7 +150,11 @@ function shuffleIds(items) {
 }
 function renderHero() {
   if (!heroQueue.length) {
-    $('#heroTitle').textContent = 'Knihovna je zatím prázdná';
+    $('#heroTitle').textContent = t('libraryEmpty');
+    delete $('#heroFeature').dataset.id;
+    $('#heroFeature').setAttribute('aria-label', t('openFeatured'));
+    $('#heroPrev').disabled = true;
+    $('#heroNext').disabled = true;
     $('#heroFeaturePoster').replaceChildren();
     $('#heroMeta').replaceChildren();
     $('#heroGenres').replaceChildren();
@@ -140,17 +164,18 @@ function renderHero() {
   }
   const item=media.find(m=>m.id===heroQueue[heroPosition]);
   if(!item) return;
+  const title=displayTitle(item);
   $('#heroOpen').hidden=false;
-  $('#heroTitle').textContent=item.title;
-  $('#heroFeaturePoster').innerHTML=poster(item);
+  $('#heroTitle').textContent=title;
+  $('#heroFeaturePoster').innerHTML=poster(item,title);
   const stat = item.type==='series'
-    ? `${item.seasons??'—'} sérií · ${item.episodes??'—'} epizod`
+    ? seriesCounts(item)
     : formatMinutes(item.duration);
-  $('#heroMeta').textContent=`${item.type==='movie'?'Film':'Seriál'} · ${item.year??'—'} · ${stat}`;
-  $('#heroGenres').innerHTML=(ratingFor(item,'csfd')?`<span class="hero-csfd">ČSFD ${entity(ratingLabel('csfd',ratingFor(item,'csfd')))}</span>`:'')
-    +(item.genres||[]).slice(0,3).map(g=>`<span>${entity(g)}</span>`).join('');
+  $('#heroMeta').textContent=`${typeLabel(item)} · ${item.year??'—'} · ${stat}`;
+  $('#heroGenres').innerHTML=(ratingFor(item,'csfd')?`<span class="hero-csfd">ČSFD ${entity(ratingPercent(ratingFor(item,'csfd')))}</span>`:'')
+    +(item.genres||[]).slice(0,3).map(g=>`<span>${entity(displayGenre(g))}</span>`).join('');
   $('#heroFeature').dataset.id=item.id;
-  $('#heroFeature').setAttribute('aria-label',`Otevřít detail: ${item.title}`);
+  $('#heroFeature').setAttribute('aria-label',t('openDetails',{title}));
   $('#heroPagination').innerHTML=heroQueue.map((_,i)=>`<span class="hero-page-dot${i===heroPosition?' active':i<heroPosition?' completed':''}" aria-hidden="true"><span class="hero-dot-fill"></span></span>`).join('');
   showHeroProgress();
   $('#heroPrev').disabled=heroQueue.length<2;
@@ -199,7 +224,7 @@ function patchPoster(id,url) {
 }
 async function resolveQueuedArtwork(job,session,signal) {
   try {
-    const module=await import('./online-details.mjs?v=1.1');
+    const module=await import('./online-details.mjs?v=1.2');
     if(signal.aborted || session!==artworkSession)return;
     const art=await module.resolveArtwork(job.item,signal);
     if(signal.aborted || session!==artworkSession || document.body.classList.contains('locked'))return;
@@ -274,21 +299,34 @@ function setHeaderNav() {
   });
 }
 function setUpdatedStamp(content,mode) {
-  const d=content.updatedAt||content.modifiedAt||(mode==='private'?(envelope?.encryptedAt||databaseLastModified):null);
-  const date=typeof d==='string'?new Date(d):null;
-  if(!date||Number.isNaN(date.getTime())) {
-    $('#dbUpdated').textContent='Poslední aktualizace databáze: neuvedena';return;
+  const updatedAt = content.updatedAt || content.modifiedAt;
+  const encryptedAt = mode === 'private' ? envelope?.encryptedAt : null;
+  const raw = updatedAt || encryptedAt || (mode === 'private' ? databaseLastModified : null);
+  const date = typeof raw === 'string' ? new Date(raw) : null;
+  databaseStamp = date && !Number.isNaN(date.getTime())
+    ? { date, key: updatedAt ? 'databaseUpdated' : encryptedAt ? 'databaseEncrypted' : 'databasePublished' }
+    : null;
+  renderUpdatedStamp();
+}
+function renderUpdatedStamp() {
+  const stamp = $('#dbUpdated');
+  if (!databaseStamp) {
+    ui.setText(stamp, 'databaseUnknown');
+    return;
   }
-  const label=(content.updatedAt||content.modifiedAt)?'Databáze aktualizována':envelope?.encryptedAt?'Naposledy zašifrováno':'Naposledy zveřejněno';
-  $('#dbUpdated').textContent=`${label}: ${new Intl.DateTimeFormat('cs-CZ',{dateStyle:'medium',timeStyle:'short'}).format(date)}`;
+  delete stamp.dataset.i18n;
+  stamp.textContent = t(databaseStamp.key, {date:ui.intl.dateTime.format(databaseStamp.date)});
 }
 function render() {
   if (document.body.classList.contains('locked')) return;
   const items = filtered();
   const catalogue = $('#catalogue');
   catalogue.classList.toggle('list-mode',state.layout === 'list');
-  catalogue.innerHTML = items.length ? items.map(itemCard).join('') : `<div class="empty-state">${icon('search')}<h3>Nic jsme nenašli</h3><p>Zkus změnit hledání nebo vypnout některý z filtrů.</p><button class="btn btn-outline" id="clearFilters">Vymazat filtry</button></div>`;
-  $('#resultCount').innerHTML = `Zobrazeno <strong>${items.length}</strong> z ${media.length} titulů`;
+  catalogue.innerHTML = items.length ? items.map(itemCard).join('') : `<div class="empty-state">${icon('search')}<h3>${entity(t('noResults'))}</h3><p>${entity(t('noResultsHint'))}</p><button class="btn btn-outline" id="clearFilters">${entity(t('clearFilters'))}</button></div>`;
+  const [before, after] = t('results', {shown:'{shown}',total:media.length}).split('{shown}');
+  const shown = document.createElement('strong');
+  shown.textContent = ui.intl.number.format(items.length);
+  $('#resultCount').replaceChildren(before, shown, after);
   $$('.tab').forEach(b=>{const on=b.dataset.type===state.type;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
   $$('.chip').forEach(b=>{const on=b.dataset.chip===state.genre;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
   $$('[data-mobile-type]').forEach(b=>b.classList.toggle('active',b.dataset.mobileType===state.type));
@@ -309,18 +347,17 @@ function setType(type) { state.type=type;render();setHeaderNav(); }
 function updateMetrics() {
   const movies=media.filter(m=>m.type==='movie');
   const series=media.filter(m=>m.type==='series');
-  const formatTotal=minutes=>minutes>0?`${Math.floor(minutes/60).toLocaleString('cs-CZ')} h ${String(minutes%60).padStart(2,'0')} min`:'—';
   const positive=value=>Number.isFinite(value) && value>0;
-  const decimal=value=>Number.isFinite(value)?new Intl.NumberFormat('cs-CZ',{minimumFractionDigits:1,maximumFractionDigits:1}).format(value):'—';
+  const decimal=value=>Number.isFinite(value)?ui.intl.decimal.format(value):'—';
   const average=items=>{
     const scores=items.map(item=>ratingFor(item,'csfd')?.value).filter(Number.isFinite);
-    return scores.length?`${decimal(scores.reduce((a,b)=>a+b,0)/scores.length)} %`:'—';
+    return scores.length?ui.intl.decimalPercent.format(scores.reduce((a,b)=>a+b,0)/(scores.length*100)):'—';
   };
   const averagePositive=(items,key)=>{
     const values=items.map(item=>item[key]).filter(positive);
     return values.length?values.reduce((sum,value)=>sum+value,0)/values.length:null;
   };
-  const longest=(items,key)=>items.filter(item=>positive(item[key])).sort((a,b)=>b[key]-a[key] || a.title.localeCompare(b.title,'cs',{sensitivity:'base'}))[0] || null;
+  const longest=(items,key)=>items.filter(item=>positive(item[key])).sort((a,b)=>b[key]-a[key] || byName(a,b))[0] || null;
   const genresFor=item=>{
     const unique=new Map();
     for(const raw of item.genres||[]){
@@ -346,41 +383,45 @@ function updateMetrics() {
     genreCounts.set(key,(genreCounts.get(key)||0)+1);
     if(!genreLabels.has(key))genreLabels.set(key,genre);
   }
-  const popularGenre=[...genreCounts].sort((a,b)=>b[1]-a[1] || genreLabels.get(a[0]).localeCompare(genreLabels.get(b[0]),'cs',{sensitivity:'base'}))[0];
+  const popularGenre=[...genreCounts].sort((a,b)=>b[1]-a[1] || ui.intl.collator.compare(displayGenre(genreLabels.get(a[0])),displayGenre(genreLabels.get(b[0]))))[0];
   const averageGenres=items=>items.length?items.reduce((sum,item)=>sum+genresFor(item).length,0)/items.length:null;
-  $('#statMovies').textContent=movies.length.toLocaleString('cs-CZ');
-  $('#statMovieTime').textContent=formatTotal(filmTime);
+  $('#statMovies').textContent=ui.intl.number.format(movies.length);
+  $('#statMovieTime').textContent=formatMinutes(filmTime);
   $('#statMovieYear').textContent=popularYear?String(popularYear[0]):'—';
-  $('#statMovieYear').title=popularYear?`Zastoupení: ${popularYear[1]} filmů`:'Chybí údaje o roce';
+  $('#statMovieYear').title=popularYear?t('yearTitles',{count:popularYear[1]}):t('yearMissing');
   $('#statMovieRating').textContent=average(movies);
-  $('#statSeries').textContent=series.length.toLocaleString('cs-CZ');
-  $('#statEpisodes').textContent=episodeCount?episodeCount.toLocaleString('cs-CZ'):'—';
-  $('#statSeasons').textContent=seasonValues.length?seasonCount.toLocaleString('cs-CZ'):'—';
+  $('#statSeries').textContent=ui.intl.number.format(series.length);
+  $('#statEpisodes').textContent=episodeCount?ui.intl.number.format(episodeCount):'—';
+  $('#statSeasons').textContent=seasonValues.length?ui.intl.number.format(seasonCount):'—';
   $('#statSeriesRating').textContent=average(series);
   $('#statAverageEpisodes').textContent=decimal(averagePositive(series,'episodes'));
   const averageRuntime=averagePositive(movies,'duration');
   $('#statAverageMovieRuntime').textContent=averageRuntime===null?'—':formatMinutes(Math.round(averageRuntime));
   $('#statLongestMovie').textContent=longestMovie?formatMinutes(longestMovie.duration):'—';
-  $('#statLongestMovieTitle').textContent=longestMovie?.title || '—';
-  $('#statLongestSeries').textContent=longestSeries?longestSeries.episodes.toLocaleString('cs-CZ'):'—';
-  $('#statLongestSeriesTitle').textContent=longestSeries?.title || '—';
-  $('#statPopularGenre').textContent=popularGenre?genreLabels.get(popularGenre[0]):'—';
-  $('#statUniqueGenres').textContent=genreCounts.size.toLocaleString('cs-CZ');
+  $('#statLongestMovieTitle').textContent=(longestMovie && displayTitle(longestMovie)) || '—';
+  $('#statLongestSeries').textContent=longestSeries?ui.intl.number.format(longestSeries.episodes):'—';
+  $('#statLongestSeriesTitle').textContent=(longestSeries && displayTitle(longestSeries)) || '—';
+  $('#statPopularGenre').textContent=popularGenre?displayGenre(genreLabels.get(popularGenre[0])):'—';
+  $('#statUniqueGenres').textContent=ui.intl.number.format(genreCounts.size);
   $('#statAverageMovieGenres').textContent=decimal(averageGenres(movies));
   $('#statAverageSeriesGenres').textContent=decimal(averageGenres(series));
-  $('#tabAll').textContent=media.length;
-  $('#tabMovies').textContent=media.filter(m=>m.type==='movie').length;
-  $('#tabSeries').textContent=media.filter(m=>m.type==='series').length;
+  $('#tabAll').textContent=ui.intl.number.format(media.length);
+  $('#tabMovies').textContent=ui.intl.number.format(movies.length);
+  $('#tabSeries').textContent=ui.intl.number.format(series.length);
+  renderGenreFilters(genresFor);
+}
+function renderGenreFilters(genresFor) {
   const count = new Map();
   media.forEach(m => genresFor(m).forEach(g => count.set(g, (count.get(g) || 0) + 1)));
-  const genres = [...count.keys()].sort((a,b) => count.get(b)-count.get(a) || a.localeCompare(b,'cs'));
+  const genres = [...count.keys()].sort((a,b) => count.get(b)-count.get(a) || ui.intl.collator.compare(displayGenre(a),displayGenre(b)));
   const choices = genres.slice(0, 5);
-  $('#genreChips').innerHTML = `<button class="chip active" data-chip="all" aria-pressed="true">Všechny žánry</button>`
-      + choices.map(g => `<button class="chip" data-chip="${entity(g)}" aria-pressed="false">${entity(g)}</button>`).join('')
-      + `<button class="chip" data-chip="90plus" aria-pressed="false">ČSFD 90 % a více</button>`;
+  $('#genreChips').innerHTML = `<button class="chip active" data-chip="all" aria-pressed="true">${entity(t('allGenres'))}</button>`
+      + choices.map(g => `<button class="chip" data-chip="${entity(g)}" aria-pressed="false">${entity(displayGenre(g))}</button>`).join('')
+      + `<button class="chip" data-chip="90plus" aria-pressed="false">${entity(t('minimumCsfd',{rating:ui.intl.percent.format(.9)}))}</button>`;
   const genreSelect = $('#genreSelect');
-  genreSelect.innerHTML = '<option value="all">Všechny žánry</option>' + genres.map(g=>`<option value="${entity(g)}">${entity(g)}</option>`).join('');
-
+  genreSelect.innerHTML = `<option value="all">${entity(t('allGenres'))}</option>`
+    + genres.map(g=>`<option value="${entity(g)}">${entity(displayGenre(g))}</option>`).join('');
+  genreSelect.value = state.genre === '90plus' ? 'all' : state.genre;
 }
 async function showDetails(id) {
   const item=media.find(m=>m.id===id); if (!item) return;
@@ -389,23 +430,27 @@ async function showDetails(id) {
   detailRequest=new AbortController();
   const requestId=++detailCounter;
   const movie=item.type==='movie';
+  const title=displayTitle(item);
+  const original=secondaryTitle(item,title);
   const storedRatings=Object.entries(item.ratings||{}).filter(([,rating])=>rating && Number.isFinite(rating.value)).sort((a,b)=>ratingProviderSort(a[0],b[0]));
-  const initialRatings=storedRatings.length?`<div class="online-score-list">${storedRatings.map(([provider,rating])=>`<div class="${provider==='csfd'?'csfd':''}"><span>${entity(providerNames[provider]||provider)}</span><strong>${entity(ratingLabel(provider,rating))}</strong>${rating.sample?'<small>Demo, neověřeno</small>':''}</div>`).join('')}</div>`:'<p class="online-empty">Hodnocení není dostupné.</p>';
-  const links=Object.entries(item.links || {}).map(([p,url]) => ({provider:p,url:safeUrl(url)})).filter(l=>l.url).map(l=>`<a class="btn ${l.provider==='csfd'?'btn-red':'btn-ghost'}" href="${entity(l.url)}" target="_blank" rel="noopener noreferrer">Otevřít ${entity(providerNames[l.provider]||l.provider)} ${icon('external')}</a>`).join('');
-  $('#detailContent').innerHTML=`<button class="modal-close" id="detailClose" aria-label="Zavřít detail">${icon('close')}</button>
-  <div class="modal-visual" id="detailVisual">${poster(item)}<div class="modal-headline"><div class="eyebrow"><span class="dot"></span> ${movie?'Film':'Seriál'} · ${item.year ?? '—'}</div><h2>${entity(item.title)}</h2><p>${entity(item.original)}</p></div></div>
-  <div class="modal-content"><div class="modal-genres">${item.genres.map(g=>`<span>${entity(g)}</span>`).join('')}</div>
-  <div class="online-details" id="onlineDetails"><section class="online-section"><h3 class="online-heading">Hodnocení</h3>${initialRatings}</section></div>
-  <div class="subdetails"><div><span>Rok</span><strong>${item.year ?? '—'}</strong></div><div><span>${movie?'Délka':'Série'}</span><strong>${movie?formatMinutes(item.duration):(item.seasons??'—')}</strong></div>${movie?'':`<div><span>Epizody</span><strong>${item.episodes??'—'}</strong></div>`}<div><span>Stav</span><strong>${statusLabel(item.status)}</strong></div></div>
-  <div class="modal-actions">${links || '<span class="modal-note">Žádný externí odkaz.</span>'}</div>
-  ${ratingFor(item,'tmdb')?'<details class="source-details"><summary>Informace o zdrojích hodnocení</summary><p>Hodnocení TMDB pochází z The Movie Database. This product uses the TMDB API but is not endorsed or certified by TMDB. <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a>.</p></details>':''}
+  const initialRatings=storedRatings.length?`<div class="online-score-list">${storedRatings.map(([provider,rating])=>`<div class="${provider==='csfd'?'csfd':''}"><span>${entity(providerName(provider))}</span><strong>${entity(ratingPercent(rating))}</strong>${rating.sample?`<small>${entity(t('demoRatingShort'))}</small>`:''}</div>`).join('')}</div>`:`<p class="online-empty">${entity(t('noRatings'))}</p>`;
+  const links=Object.entries(item.links || {}).map(([p,url]) => ({provider:p,url:safeUrl(url)})).filter(l=>l.url).map(l=>`<a class="btn ${l.provider==='csfd'?'btn-red':'btn-ghost'}" href="${entity(l.url)}" target="_blank" rel="noopener noreferrer">${entity(t('openProvider',{provider:providerName(l.provider)}))} ${icon('external')}</a>`).join('');
+  const tmdbNotice = ui.language === 'en' ? '' : `<p lang="en">${entity(officialTmdbNotice)}</p>`;
+  $('#detailContent').innerHTML=`<button class="modal-close" id="detailClose" aria-label="${entity(t('closeDetails'))}">${icon('close')}</button>
+  <div class="modal-visual" id="detailVisual">${poster(item,title)}<div class="modal-headline"><div class="eyebrow"><span class="dot"></span> ${entity(typeLabel(item))} · ${item.year ?? '—'}</div><h2>${entity(title)}</h2>${original === null ? '' : `<p>${entity(original)}</p>`}</div></div>
+  <div class="modal-content"><div class="modal-genres">${item.genres.map(g=>`<span>${entity(displayGenre(g))}</span>`).join('')}</div>
+  <div class="online-details" id="onlineDetails"><section class="online-section"><h3 class="online-heading">${entity(t('ratings'))}</h3>${initialRatings}</section></div>
+  <div class="subdetails"><div><span>${entity(t('year'))}</span><strong>${item.year ?? '—'}</strong></div><div><span>${entity(t(movie?'runtime':'seasons'))}</span><strong>${movie?formatMinutes(item.duration):numberOrDash(item.seasons)}</strong></div>${movie?'':`<div><span>${entity(t('episodes'))}</span><strong>${numberOrDash(item.episodes)}</strong></div>`}<div><span>${entity(t('status'))}</span><strong>${entity(statusLabel(item.status))}</strong></div></div>
+  <div class="modal-actions">${links || `<span class="modal-note">${entity(t('noLinks'))}</span>`}</div>
+  ${ratingFor(item,'tmdb')?`<details class="source-details"><summary>${entity(t('ratingSources'))}</summary><p>${entity(t('tmdbSource'))} ${entity(t('tmdbAttribution'))} <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a>.</p>${tmdbNotice}</details>`:''}
   </div>`;
   if(!$('#detailDialog').open)$('#detailDialog').showModal();
   $('#detailClose').addEventListener('click',()=>$('#detailDialog').close());
   try {
-    const module = await import('./online-details.mjs?v=1.1');
+    const module = await import('./online-details.mjs?v=1.2');
     if(requestId!==detailCounter || detailRequest.signal.aborted)return;
     await module.renderOnlineDetails(item, $('#onlineDetails'), {
+      displayTitle:title,
       signal:detailRequest.signal,
       isCurrent:()=>requestId===detailCounter && $('#detailDialog').open && !document.body.classList.contains('locked'),
       onRatings: ratings=>mergeRatings(item,ratings),
@@ -414,7 +459,7 @@ async function showDetails(id) {
   } catch(error) {
     if(requestId===detailCounter && !detailRequest.signal.aborted) {
       console.warn('Online details unavailable:',error);
-      $('#onlineDetails').innerHTML=`<section class="online-section"><h3 class="online-heading">Hodnocení</h3>${initialRatings}</section><p class="online-unavailable">Rozšířené online sekce se nepodařilo načíst. Uložená hodnocení a odkazy jsou stále dostupné.</p>`;
+      $('#onlineDetails').innerHTML=`<section class="online-section"><h3 class="online-heading">${entity(t('ratings'))}</h3>${initialRatings}</section><p class="online-unavailable">${entity(t('onlineFailed'))}</p>`;
     }
   }
 }
@@ -434,7 +479,7 @@ function mergeRatings(item,ratings) {
 }
 async function hydrateRatingsFromCache(session,signal) {
   try {
-    const module=await import('./online-details.mjs?v=1.1');
+    const module=await import('./online-details.mjs?v=1.2');
     if(signal.aborted || session!==ratingsSession)return;
     await module.hydrateCachedRatings(media,{signal,onRatings:(item,ratings)=>{
       if(!signal.aborted && session===ratingsSession)mergeRatings(item,ratings);
@@ -447,11 +492,24 @@ function toast(message) {
   const el=$('#toast'); el.textContent=message;el.classList.add('show');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200);
 }
+function setControlLabel(element,key) {
+  const label = t(key);
+  element.title = label;
+  element.setAttribute('aria-label',label);
+}
+function updateThemeLabel() {
+  const key = document.documentElement.dataset.theme === 'dark' ? 'lightTheme' : 'darkTheme';
+  setControlLabel($('#themeToggle'),key);
+  setControlLabel($('#lockThemeToggle'),key);
+}
+function updatePasswordLabel() {
+  setControlLabel($('#passwordReveal'),$('#unlockPassword').type === 'password' ? 'showPassword' : 'hidePassword');
+}
 function setTheme(theme) {
   document.documentElement.dataset.theme=theme;
   $('#themeIcon').setAttribute('href',theme==='dark'?'#i-sun':'#i-moon');
   $('#lockThemeIcon').setAttribute('href',theme==='dark'?'#i-sun':'#i-moon');
-  $('#themeToggle').title=theme==='dark'?'Přepnout na světlý režim':'Přepnout na tmavý režim';
+  updateThemeLabel();
   document.querySelector('meta[name="theme-color"]').setAttribute('content',theme==='dark'?'#0b0c0f':'#f6f6f8');
   try{localStorage.setItem('cinelist-ui-theme',theme);}catch{}
 }
@@ -462,12 +520,12 @@ function setLayout(layout) {
   render();
 }
 function parseMediaPayload(data) {
-  if (!data || data.format!=='cinelist-library' || data.version!==1 || !Array.isArray(data.media)) throw new Error('Neznámý formát databáze.');
+  if (!data || data.format!=='cinelist-library' || data.version!==1 || !Array.isArray(data.media)) throw new Error('Unknown library format');
   const ids=new Set();
   return data.media.map((record,index)=>{
-    if (!record || typeof record!=='object' || typeof record.title!=='string' || !['movie','series'].includes(record.type)) throw new Error(`Neplatný titul č. ${index+1}`);
+    if (!record || typeof record!=='object' || typeof record.title!=='string' || !['movie','series'].includes(record.type)) throw new Error(`Invalid title at position ${index+1}`);
     const id=String(record.id??`${index}`);
-    if (ids.has(id)) throw new Error('Duplicitní ID v databázi.');
+    if (ids.has(id)) throw new Error('Duplicate library ID');
     ids.add(id);
     const ratings={};
     for(const [key,r] of Object.entries(record.ratings || {})) {
@@ -486,13 +544,24 @@ function parseMediaPayload(data) {
   });
 }
 
+function parseDemoTitles(titles) {
+  const localizedTitles = {};
+  for (const language of demoTitleLanguages) {
+    const value = titles?.[language];
+    if (typeof value !== 'string') continue;
+    const title = value.trim();
+    if (title) localizedTitles[language] = title;
+  }
+  return localizedTitles;
+}
+
 function decodeBase64(input) {
-  if(typeof input!=='string'||!/^([a-zA-Z0-9+/]{4})*([a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$/.test(input)) throw new Error('Neplatná data šifrování.');
+  if(typeof input!=='string'||!/^([a-zA-Z0-9+/]{4})*([a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$/.test(input)) throw new Error('Invalid encryption data');
   return Uint8Array.from(atob(input),c=>c.charCodeAt(0));
 }
 function validateEnvelope(data) {
-  if(!data||data.format!=='cinelist-encrypted'||data.version!==1||data.alg!=='AES-256-GCM'||data.kdf?.name!=='PBKDF2'||data.kdf?.hash!=='SHA-256'||!Number.isInteger(data.kdf?.iterations)||data.kdf.iterations<100000||data.kdf.iterations>2000000) throw new Error('Nepodporovaný formát šifrování.');
-  if(decodeBase64(data.kdf.salt).length!==16||decodeBase64(data.iv).length!==12||decodeBase64(data.ciphertext).length<17) throw new Error('Neplatná délka šifrovaných dat.');
+  if(!data||data.format!=='cinelist-encrypted'||data.version!==1||data.alg!=='AES-256-GCM'||data.kdf?.name!=='PBKDF2'||data.kdf?.hash!=='SHA-256'||!Number.isInteger(data.kdf?.iterations)||data.kdf.iterations<100000||data.kdf.iterations>2000000) throw new Error('Unsupported encryption format');
+  if(decodeBase64(data.kdf.salt).length!==16||decodeBase64(data.iv).length!==12||decodeBase64(data.ciphertext).length<17) throw new Error('Invalid encrypted data length');
   return data;
 }
 function restoreArchiveControls() {
@@ -500,19 +569,19 @@ function restoreArchiveControls() {
   status.classList.remove('error');
   $('#retryWrap').hidden=true;
   if(!globalThis.isSecureContext || !globalThis.crypto?.subtle) {
-    input.disabled=true;button.disabled=true;button.textContent='Odemknout knihovnu';
-    status.textContent='Pro šifrování je potřeba HTTPS nebo localhost a podporovaný prohlížeč.';
+    input.disabled=true;button.disabled=true;ui.setText(button,'unlock');
+    ui.setText(status,'secureContext');
     status.classList.add('error');
   } else if(archiveState==='ready') {
-    input.disabled=false;button.disabled=false;button.textContent='Odemknout knihovnu';
-    status.textContent='Šifrovaná databáze je připravená.';
+    input.disabled=false;button.disabled=false;ui.setText(button,'unlock');
+    ui.setText(status,'archiveReady');
   } else if(archiveState==='failed') {
-    input.disabled=true;button.disabled=true;button.textContent='Odemknout knihovnu';
-    status.textContent='Soubor movies.enc.json není dostupný. Spusť web přes HTTP server nebo GitHub Pages.';
+    input.disabled=true;button.disabled=true;ui.setText(button,'unlock');
+    ui.setText(status,'archiveFailed');
     status.classList.add('error');$('#retryWrap').hidden=false;
   } else {
-    input.disabled=true;button.disabled=true;button.textContent='Načítání databáze…';
-    status.textContent='Načítám zašifrovanou databázi…';
+    input.disabled=true;button.disabled=true;ui.setText(button,'archiveLoading');
+    ui.setText(status,'archivePreparing');
   }
 }
 async function loadEnvelope() {
@@ -522,12 +591,12 @@ async function loadEnvelope() {
     const response=await fetch('./movies.enc.json',{cache:'no-store'});
     if(!response.ok) throw new Error(`HTTP ${response.status}`);
     const buf=await response.arrayBuffer();
-    if(buf.byteLength>MAX_LIBRARY_BYTES) throw new Error('Soubor je příliš velký.');
+    if(buf.byteLength>MAX_LIBRARY_BYTES) throw new Error('File exceeds the size limit');
     envelope=validateEnvelope(JSON.parse(new TextDecoder().decode(buf)));
     databaseLastModified=response.headers.get('Last-Modified');
     archiveState='ready';
     restoreArchiveControls();
-    if(document.body.classList.contains('locked'))$('#unlockPassword').focus();
+    if(document.body.classList.contains('locked') && document.activeElement === document.body)$('#unlockPassword').focus();
   } catch(error) {
     console.error('Unable to load encrypted archive:',error);
     envelope=null;databaseLastModified=null;archiveState='failed';restoreArchiveControls();
@@ -537,7 +606,7 @@ function cancelDemoLoad() {
   demoController?.abort();
   demoController=null;
   const button=$('#demoButton');
-  button.disabled=false;button.textContent='Vyzkoušet demo';
+  button.disabled=false;ui.setText(button,'tryDemo');
 }
 function openLibrary(content,parsed,mode,intent) {
   if(intent!==libraryIntent)return false;
@@ -568,26 +637,29 @@ async function loadDemo() {
   demoController=new AbortController();
   const controller=demoController;
   const button=$('#demoButton'), status=$('#demoStatus');
-  button.disabled=true;button.textContent='Načítám demo…';
-  status.classList.remove('error');status.textContent='Načítám ukázkovou knihovnu…';
+  button.disabled=true;ui.setText(button,'demoLoading');
+  status.classList.remove('error');ui.setText(status,'demoPreparing');
   try {
     const response=await fetch('./demo-movies.json',{cache:'no-store',signal:controller.signal});
     if(!response.ok)throw new Error(`HTTP ${response.status}`);
     const declaredSize=Number(response.headers.get('Content-Length'));
-    if(Number.isFinite(declaredSize) && declaredSize>MAX_LIBRARY_BYTES)throw new Error('Soubor je příliš velký.');
+    if(Number.isFinite(declaredSize) && declaredSize>MAX_LIBRARY_BYTES)throw new Error('File exceeds the size limit');
     const buf=await response.arrayBuffer();
-    if(buf.byteLength>MAX_LIBRARY_BYTES)throw new Error('Soubor je příliš velký.');
+    if(buf.byteLength>MAX_LIBRARY_BYTES)throw new Error('File exceeds the size limit');
     const content=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf));
     const parsed=parseMediaPayload(content);
     if(controller.signal.aborted || intent!==libraryIntent)return;
+    parsed.forEach((item,index) => {
+      item.localizedTitles = parseDemoTitles(content.media[index].localizedTitles);
+    });
     demoController=null;
-    status.textContent='';
+    ui.setText(status);
     openLibrary(content,parsed,'demo',intent);
   } catch(error) {
     if(controller.signal.aborted || intent!==libraryIntent)return;
     console.error('Unable to load demo library:',error);
     libraryState='failed';
-    status.textContent='Demo se nepodařilo načíst. Zkus to prosím znovu.';
+    ui.setText(status,'demoFailed');
     status.classList.add('error');
   } finally {
     if(demoController===controller)cancelDemoLoad();
@@ -601,13 +673,18 @@ async function unlock(event) {
   input.value='';
   const status=$('#unlockStatus');
   const button=$('#unlockButton');
-  if(!password) {status.textContent='Zadej heslo.';status.classList.add('error');return;}
+  if(!password) {
+    ui.setText(status,'passwordRequired');
+    status.classList.add('error');
+    input.focus();
+    return;
+  }
   const intent=++libraryIntent;
   libraryState='loading';
   cancelDemoLoad();
-  $('#demoStatus').textContent='';$('#demoStatus').classList.remove('error');
-  button.disabled=true;input.disabled=true;button.textContent='Dešifruji…';
-  status.classList.remove('error');status.textContent='Ověřuji heslo přímo v prohlížeči…';
+  ui.setText($('#demoStatus'));$('#demoStatus').classList.remove('error');
+  button.disabled=true;input.disabled=true;ui.setText(button,'decrypting');
+  status.classList.remove('error');ui.setText(status,'checkingPassword');
   try {
     const material=await globalThis.crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
     const key=await globalThis.crypto.subtle.deriveKey({name:'PBKDF2',salt:decodeBase64(envelope.kdf.salt),iterations:envelope.kdf.iterations,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['decrypt']);
@@ -615,14 +692,14 @@ async function unlock(event) {
     const content=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(plaintext));
     const parsed=parseMediaPayload(content);
     if(!openLibrary(content,parsed,'private',intent))return;
-    button.textContent='Odemknout knihovnu';input.disabled=false;button.disabled=false;
+    ui.setText(button,'unlock');input.disabled=false;button.disabled=false;
   } catch(error) {
     if(intent!==libraryIntent)return;
     console.error('Decryption or data format error:',error.name);
     libraryState='failed';
-    status.textContent='Nesprávné heslo, poškozený soubor nebo neplatný formát dat.';
+    ui.setText(status,'unlockFailed');
     status.classList.add('error');
-    input.disabled=false;button.disabled=false;button.textContent='Odemknout knihovnu';input.focus();
+    input.disabled=false;button.disabled=false;ui.setText(button,'unlock');input.focus();
   }
 }
 function lockLibrary() {
@@ -642,12 +719,13 @@ function lockLibrary() {
   $('#detailContent').replaceChildren();
   heroQueue=[];heroPosition=0;heroElapsed=0;
   $('#heroFeaturePoster').replaceChildren();
-  $('#dbUpdated').textContent='Aktualizace databáze: —';
+  databaseStamp=null;
+  renderUpdatedStamp();
   $('#demoBadge').hidden=true;
   resetFilters();
   $('#lockScreen').hidden=false;
-  $('#unlockPassword').value='';$('#unlockPassword').type='password';
-  $('#demoStatus').textContent='';$('#demoStatus').classList.remove('error');
+  $('#unlockPassword').value='';$('#unlockPassword').type='password';updatePasswordLabel();
+  ui.setText($('#demoStatus'));$('#demoStatus').classList.remove('error');
   restoreArchiveControls();
   if(!$('#unlockPassword').disabled)$('#unlockPassword').focus();else $('#demoButton').focus();
 }
@@ -680,7 +758,7 @@ function bindEvents() {
   $('#unlockForm').addEventListener('submit',unlock);
   $('#demoButton').addEventListener('click',loadDemo);
   $('#retryLoad').addEventListener('click',loadEnvelope);
-  $('#passwordReveal').addEventListener('click',()=>{const input=$('#unlockPassword');input.type=input.type==='password'?'text':'password';$('#passwordReveal').setAttribute('aria-label',input.type==='password'?'Zobrazit heslo':'Skrýt heslo');});
+  $('#passwordReveal').addEventListener('click',()=>{const input=$('#unlockPassword');input.type=input.type==='password'?'text':'password';updatePasswordLabel();});
   $('#detailDialog').addEventListener('click',e=>{if(e.target===$('#detailDialog'))$('#detailDialog').close();});
   $('#detailDialog').addEventListener('close',()=>{if(detailRequest) detailRequest.abort();detailRequest=null;detailCounter++;if($('#galleryDialog').open)$('#galleryDialog').close();resumeHero();});
   // Let CSS illustrated posters remain visible until online artwork is loaded.
@@ -689,6 +767,16 @@ function bindEvents() {
   window.addEventListener('pagehide',()=>{if(!document.body.classList.contains('locked'))lockLibrary();});
 }
 
+ui.init(() => {
+  updateThemeLabel();
+  updatePasswordLabel();
+  renderUpdatedStamp();
+  if (!document.body.classList.contains('locked')) {
+    updateMetrics();
+    renderHero();
+    render();
+  }
+});
 bindEvents();
 try{setTheme(localStorage.getItem('cinelist-ui-theme')==='light'?'light':'dark');}catch{setTheme('dark');}
 try{setLayout(localStorage.getItem('cinelist-ui-layout')==='list'?'list':'grid');}catch{setLayout('grid');}
