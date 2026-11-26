@@ -12,9 +12,11 @@ CSFD is unofficial HTML extraction and can be blocked by the website.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import csv
 from datetime import datetime, timezone, timedelta
 from difflib import SequenceMatcher
+import fcntl
 import json
 import io
 import os
@@ -24,7 +26,7 @@ import sys
 import tempfile
 import time
 import unicodedata
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlsplit
 
 try:
     import requests
@@ -32,11 +34,14 @@ try:
 except ImportError as e:
     sys.exit(f"Chybí knihovna {e.name}. Nainstaluj: python3 -m pip install -r tools/requirements.txt")
 
-CSFD_ID = re.compile(r'^/film/(?P<id>\d+)(?P<slug>-[a-z0-9-]+)?(?:/prehled/?)?/?$', re.I)
+CSFD_TITLE = re.compile(r'^/film/(?P<id>[0-9]+)(?P<slug>-[a-z0-9-]+)?(?:/|$)', re.I | re.ASCII)
+INVALID_URL_CHAR = re.compile(r'[\s\x00-\x1f\x7f<>"\\]')
 URL_EXTRACT = re.compile(r'https?://[^\s<>"\']+', re.I)
 YEAR = re.compile(r'(?<!\d)(?:18|19|20)\d{2}(?!\d)')
 PERCENT = re.compile(r'(?<!\d)(100|\d{1,2})\s*%')
 SERIES_WORD = re.compile(r'\b(?:seri[aá]l|tv\s*series|tv\s*seri[aá]l|minis[eé]rie|mini[ -]?series)\b', re.I)
+WATCH_STATUSES = ('watchlist', 'download', 'watching', 'watched')
+DEFAULT_WATCH_STATUS = 'watchlist'
 DATE_FMT = '%Y-%m-%dT%H:%M:%SZ'
 UA = 'CINELIST personal watchlist importer (one request per title; no bot bypass)'
 
@@ -60,33 +65,50 @@ def now_utc():
     return datetime.now(timezone.utc).strftime(DATE_FMT)
 
 
-def canonical_csfd(value: str):
-    """Only allow CSFD movie or series main pages; remove query, hash, redirects."""
+def parse_csfd_url(value: str):
+    """Return a canonical title URL or a reason code for rejecting the input."""
     value = value.strip().strip('()[]<>,;\'"')
+    if INVALID_URL_CHAR.search(value):
+        return None, 'malformedUrl'
     try:
-        u = urlparse(value)
-        if u.scheme not in ('http', 'https') or (u.hostname or '').lower() not in ('www.csfd.cz', 'csfd.cz'):
-            return None
-        if u.username or u.password or u.port:
-            return None
-        m = CSFD_ID.fullmatch(u.path)
-        if not m:
-            return None
-        slug = m.group('slug') or ''
-        return f'https://www.csfd.cz/film/{int(m.group("id"))}{slug}/prehled/'
+        url = urlsplit(value)
     except ValueError:
-        return None
+        return None, 'malformedUrl'
+    if not url.scheme:
+        return None, 'malformedUrl'
+    if url.scheme not in ('http', 'https'):
+        return None, 'unsupportedProtocol'
+    if not url.hostname:
+        return None, 'malformedUrl'
+    if url.hostname not in ('www.csfd.cz', 'csfd.cz'):
+        return None, 'unsupportedDomain'
+    if url.netloc.lower() != url.hostname:
+        return None, 'malformedUrl'
+
+    title = CSFD_TITLE.match(url.path)
+    if not title:
+        return None, 'invalidTitlePath'
+    title_id = title.group('id').lstrip('0') or '0'
+    slug = title.group('slug') or ''
+    return f'https://www.csfd.cz/film/{title_id}{slug}/prehled/', None
+
+
+def canonical_csfd(value: str):
+    return parse_csfd_url(value)[0]
+
+
+def parse_text_lines(raw: str):
+    for line, row in enumerate(raw.splitlines(), 1):
+        if row.strip():
+            url, reason = parse_csfd_url(row)
+            yield line, url, reason
 
 
 def scan_text(raw: str):
     links, ignored = [], []
-    for no, row in enumerate(raw.splitlines(), 1):
-        row = row.strip()
-        if not row:
-            continue
-        found = canonical_csfd(row)
-        if found:
-            links.append(found)
+    for no, url, reason in parse_text_lines(raw):
+        if reason is None:
+            links.append(url)
         else:
             ignored.append(f'Řádek {no}: očekávám pouze jednu URL filmu/seriálu na ČSFD')
     return links, ignored
@@ -122,6 +144,25 @@ def scan_csv(raw: str):
 
 def scan_csv_file(path: Path):
     return scan_csv(path.read_text(encoding='utf-8-sig'))
+
+
+def unique_csfd_links(links):
+    by_id = {}
+    for url in links:
+        csfd_id = re.match(r'https://www\.csfd\.cz/film/(\d+)', url).group(1)
+        by_id.setdefault(f'csfd-{csfd_id}', url)
+    return by_id
+
+
+def validate_import_statuses(links_by_id, default_status, status_overrides):
+    error = ImportFailure('invalidImportStatus', 'Zadaný stav nebo titul v importu není platný.')
+    if default_status is not None and default_status not in WATCH_STATUSES:
+        raise error
+    if not isinstance(status_overrides, dict) or any(
+        record_id not in links_by_id or status not in WATCH_STATUSES
+        for record_id, status in status_overrides.items()
+    ):
+        raise error
 
 
 def text(node):
@@ -456,9 +497,23 @@ def load_db(path):
     if not path.exists():
         return empty_db()
     db = json.loads(path.read_text(encoding='utf-8'))
-    if db.get('format') != 'cinelist-library' or db.get('version') != 1 or not isinstance(db.get('media'), list):
+    if not isinstance(db, dict) or db.get('format') != 'cinelist-library' or db.get('version') != 1 or not isinstance(db.get('media'), list):
         raise ImportFailure('privateFormat', 'Soubor private/movies.json nemá očekávaný formát.')
     return db
+
+
+@contextmanager
+def library_write_lock(path: Path):
+    """Serialize library writes across the CLI and local admin processes."""
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(f'.{path.name}.lock')
+    with os.fdopen(os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600), 'r+') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ImportFailure('libraryBusy', 'Knihovnu právě upravuje jiný proces.') from error
+        yield
 
 
 def atomic_json(path: Path, value):
@@ -505,35 +560,50 @@ def retrieve_csfd(session, url):
     return parse_csfd(r.text, url)
 
 
-def run_import(links, ignored, out, report_path, refresh=False, delay=4.5, session=None, tmdb_bearer='', tmdb_key='', omdb_key='', fetcher=None, on_event=None):
+def run_import(links, ignored, out, report_path, refresh=False, delay=4.5, session=None,
+               tmdb_bearer='', tmdb_key='', omdb_key='', fetcher=None, on_event=None,
+               *, default_status=None, status_overrides=None, existing_statuses=None):
     root = Path(__file__).resolve().parents[1]
     for target in (out, report_path):
         resolved = target.resolve()
         if resolved.is_relative_to(root) and not resolved.is_relative_to(root / 'private'):
             raise ImportFailure('privatePath', 'Nezašifrovaná data a report smějí být uvnitř projektu pouze v private/!')
+    unique = unique_csfd_links(links)
+    overrides = {} if status_overrides is None else status_overrides
+    existing = {} if existing_statuses is None else existing_statuses
+    validate_import_statuses(unique, default_status, overrides)
+    validate_import_statuses(unique, None, existing)
+    default_status = default_status or DEFAULT_WATCH_STATUS
+    with library_write_lock(out):
+        return _import_links(unique, len(links) - len(unique), ignored, out, report_path,
+                             refresh, delay, session, tmdb_bearer, tmdb_key, omdb_key,
+                             fetcher, on_event, default_status, overrides, existing)
+
+
+def _import_links(unique, duplicates, ignored, out, report_path, refresh, delay, session,
+                  tmdb_bearer, tmdb_key, omdb_key, fetcher, on_event, default_status, status_overrides,
+                  existing_statuses):
     db = load_db(out)
     repaired = repair_legacy_originals(db)
-    if repaired:
+    by_id = {item['id']: i for i, item in enumerate(db['media'])}
+    statuses_updated = 0
+    for record_id, status in existing_statuses.items():
+        if record_id in by_id:
+            record = db['media'][by_id[record_id]]
+            if record.get('status') != status:
+                record['status'] = status
+                statuses_updated += 1
+    if repaired or statuses_updated:
         db['updatedAt'] = now_utc()
         atomic_json(out, db)
-    by_id = {item['id']: i for i, item in enumerate(db['media'])}
-    seen = set()
-    unique = []
-    for url in links:
-        csfd_id = re.match(r'https://www\.csfd\.cz/film/(\d+)', url).group(1)
-        if csfd_id in seen:
-            continue
-        unique.append((url, csfd_id))
-        seen.add(csfd_id)
-    summary = {'startedAt':now_utc(), 'total':len(unique), 'duplicatesInInput': len(links)-len(unique), 'ignored':ignored, 'added':0, 'updated':0, 'skipped':0, 'failed':[], 'warnings':[], 'originalsRepaired':repaired}
+    summary = {'startedAt':now_utc(), 'total':len(unique), 'duplicatesInInput':duplicates, 'ignored':ignored, 'added':0, 'updated':0, 'skipped':0, 'failed':[], 'warnings':[], 'originalsRepaired':repaired, 'statusesUpdated':statuses_updated}
     http = session or requests.Session()
     def announce(message, *, code, stage, index, **values):
         print(message, flush=True)
         if on_event:
             on_event({'message': message, 'code': code, 'values': values, 'stage': stage, 'index': index, 'total': len(unique)})
     last_csfd_call = None
-    for i,(url,csfd_id) in enumerate(unique,1):
-        id_ = f'csfd-{csfd_id}'
+    for i, (id_, url) in enumerate(unique.items(), 1):
         old = db['media'][by_id[id_]] if id_ in by_id else None
         if old and not refresh and old.get('sources',{}).get('csfd',{}).get('syncedAt'):
             summary['skipped'] += 1
@@ -545,11 +615,12 @@ def run_import(links, ignored, out, report_path, refresh=False, delay=4.5, sessi
         last_csfd_call = time.monotonic()
         try:
             fields = (fetcher or retrieve_csfd)(http, url)
+            watch_status = status_overrides.get(id_, existing_statuses.get(id_, default_status))
             item = {
                 'id': id_, 'type': fields['type'], 'title': fields['title'],
                 'original': fields.get('original',''), 'year':fields.get('year'),
                 'duration':fields.get('duration'), 'seasons':fields.get('seasons'), 'episodes':fields.get('episodes'),
-                'status': 'watchlist' if fields['type']=='movie' else 'download',
+                'status': watch_status,
                 'genres':fields.get('genres', []), 'ratings':fields.get('ratings', {}),
                 'links':{'csfd':url}, 'overview': '',
                 'sources':{'csfd': {'syncedAt':now_utc()}},
@@ -583,8 +654,12 @@ def run_import(links, ignored, out, report_path, refresh=False, delay=4.5, sessi
             summary['failed'].append({'url':url,'reason':str(e)[:240]})
             announce(f'  ✗ Nepodařilo se importovat: {e}', stage='failed', index=i, code='eventFailed', url=url, error=import_error_details(e))
         finally:
-            summary['finishedAt'] = now_utc()
-            atomic_json(report_path, summary)
+            if i < len(unique):
+                summary['finishedAt'] = now_utc()
+                atomic_json(report_path, summary)
+    # A title skipped by the metadata importer may still have a newly selected status.
+    summary['finishedAt'] = now_utc()
+    atomic_json(report_path, summary)
     announce(f'Hotovo: přidáno {summary["added"]}, aktualizováno {summary["updated"]}, vynecháno {summary["skipped"]}, chyb {len(summary["failed"])}.', stage='done', index=len(unique), code='eventDone',
              added=summary['added'], updated=summary['updated'], skipped=summary['skipped'], failed=len(summary['failed']))
     announce(f'Report: {report_path}. Nezašifrovaná knihovna: {out}.', stage='done', index=len(unique), code='eventPaths', report=str(report_path), library=str(out))

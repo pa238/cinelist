@@ -12,21 +12,35 @@
 <body>
   <header class="top"><div class="wrap head"><div class="brand"><span class="logo">▶</span> CINE<strong>LIST</strong><span class="top-sub" data-i18n="admin">/ ADMIN</span></div><div class="head-actions"><span class="local-indicator"><i></i> <span data-i18n="localOnly">LOCAL ONLY</span></span><select class="language-select" data-language-select aria-label="Language" data-i18n-label="language"></select><button id="theme" aria-label="Switch to light mode" data-i18n-label="lightTheme" title="Switch to light mode" data-i18n-title="lightTheme">☼</button></div></div></header>
   <main class="wrap">
+    <nav class="admin-nav" aria-label="Administration" data-i18n-label="adminNavigation">
+      <a id="importLink" href="/" data-i18n="importLinks">Import links</a>
+      <a id="libraryLink" href="/library" data-i18n="localLibrary">Local library</a>
+    </nav>
+    <div id="importPage" hidden>
     <div class="eyebrow" data-i18n="manageLibrary">MANAGE YOUR PRIVATE LIBRARY</div>
     <h1><span data-i18n="headline">Expand your</span> <em data-i18n="headlineEmphasis">library.</em></h1>
     <p class="lead" data-i18n="lead">All you need are ČSFD URLs. The importer tries to fetch titles, years, genres, runtimes, and available ratings, then saves them securely on this computer.</p>
     <div class="layout">
       <section class="panel" aria-labelledby="importTitle">
         <div class="panel-head"><span class="step">01</span><div><h2 id="importTitle" data-i18n="importLinks">Import links</h2><p data-i18n="chooseFormat">Choose one of the two supported formats.</p></div></div>
-        <div class="switch" role="tablist" aria-label="Import format" data-i18n-label="format"><button class="selected" id="txtTab" type="button" role="tab" aria-selected="true" aria-controls="txtPanel" data-i18n="plainText">Plain text (URLs)</button><button id="csvTab" type="button" role="tab" aria-selected="false" aria-controls="csvPanel" data-i18n="csvFile">CSV file</button></div>
-        <div id="txtPanel" role="tabpanel" aria-labelledby="txtTab"><label for="urls" data-i18n="pasteUrls">Enter one URL per line</label><textarea id="urls" rows="8" spellcheck="false" placeholder="For example: https://www.csfd.cz/film/123456/prehled/" data-i18n-placeholder="urlsPlaceholder"></textarea><div class="field-note" data-i18n="supportedLinks">Only links to movies and TV series on csfd.cz are accepted.</div></div>
+        <div class="switch" role="tablist" aria-label="Import format" data-i18n-label="format"><button class="selected" id="txtTab" type="button" role="tab" aria-selected="true" aria-controls="txtPanel" data-i18n="plainText">Plain text (URLs)</button><button id="csvTab" type="button" role="tab" aria-selected="false" aria-controls="csvPanel" tabindex="-1" data-i18n="csvFile">CSV file</button></div>
+        <div id="txtPanel" role="tabpanel" aria-labelledby="txtTab">
+          <label for="urls" data-i18n="pasteUrls">Enter one URL per line</label>
+          <textarea id="urls" rows="8" spellcheck="false" aria-describedby="supportedLinks inputHint" placeholder="For example: https://www.csfd.cz/film/123456/prehled/" data-i18n-placeholder="urlsPlaceholder"></textarea>
+          <div class="field-note" id="supportedLinks" data-i18n="supportedLinks">Links to movies, series, and their subpages on csfd.cz are accepted.</div>
+        </div>
         <div id="csvPanel" role="tabpanel" aria-labelledby="csvTab" hidden><label for="file" data-i18n="selectCsv">Select a CSV file</label><label class="drop" id="drop"><span class="file-icon">▤</span><strong id="fileName" data-i18n="clickCsv">Click to select a CSV file</strong><span data-i18n="dropCsv">or drop the file here</span><input type="file" accept=".csv,text/csv" id="file"></label><div class="field-note" data-i18n="csvHint">Older CSV files are supported. The importer reads the ČSFD links and ignores other columns.</div></div>
         <label class="check"><input type="checkbox" id="refresh"><span data-i18n="refreshTitles">Refresh previously imported titles</span></label>
-        <div class="actions"><button id="submit" class="primary" type="button"><span data-i18n="startImport">Start import</span> <span>→</span></button><span id="inputHint" class="hint"></span></div>
+        <div class="actions">
+          <button id="submit" class="primary" type="button"><span data-i18n="reviewImport">Review import</span> <span aria-hidden="true">→</span></button>
+          <span id="inputHint" class="hint" role="status" tabindex="-1"></span>
+          <button id="showInvalidLines" class="secondary" type="button" aria-haspopup="dialog" data-i18n="showInvalidLines" hidden>Show invalid lines</button>
+          <button id="retryValidation" class="secondary" type="button" data-i18n="retry" hidden>Try again</button>
+        </div>
         <p class="error" id="error" role="alert" hidden></p>
       </section>
       <aside class="side">
-        <section class="panel status-panel" aria-labelledby="progressTitle"><div class="panel-head"><span class="step">02</span><div><h2 id="progressTitle" data-i18n="importProgress">Import progress</h2><p data-i18n="saveImmediately">Each successfully imported title is saved immediately.</p></div></div>
+        <section class="panel status-panel" aria-labelledby="progressTitle"><div class="panel-head"><span class="step">02</span><div><h2 id="progressTitle" tabindex="-1" data-i18n="importProgress">Import progress</h2><p data-i18n="saveImmediately">Each successfully imported title is saved immediately.</p></div></div>
           <div class="progress-top"><span id="phase" data-i18n="idle">Ready to import</span><strong id="count">0 / 0</strong></div><div class="track"><div id="fill" class="fill" ></div></div>
           <div class="result" id="result" hidden></div>
           <div class="console" id="events" role="log" aria-live="polite"><div class="placeholder" data-i18n="noEvents">The import log is empty.</div></div>
@@ -38,7 +52,194 @@ git push</code></pre><button id="copy" class="secondary" type="button" data-i18n
       </aside>
     </div>
     <div class="notice"><span>ⓘ</span><div><strong data-i18n="dataSecurity">Data security</strong><p id="dataNotice"></p></div></div>
+    </div>
+
+    <div id="libraryPage" hidden>
+      <h1 data-i18n="localLibrary">Local library</h1>
+      <p class="lead"><span data-i18n="libraryAutosave">Changes save automatically to</span> <code>private/movies.json</code>.</p>
+      <section class="panel library-panel" aria-label="Titles" data-i18n-label="libraryTitles">
+        <div class="library-filters">
+          <div>
+            <label for="librarySearch" data-i18n="searchTitles">Search titles and tags</label>
+            <input class="library-input" id="librarySearch" type="search" autocomplete="off">
+          </div>
+          <div>
+            <label for="libraryStatus" data-i18n="watchStatus">Watch status</label>
+            <select class="library-input" id="libraryStatus">
+              <option value="" data-i18n="allStatuses">All statuses</option>
+              <option value="watchlist" data-i18n="statusWatchlist">Want to watch</option>
+              <option value="download" data-i18n="statusDownload">To download</option>
+              <option value="watching" data-i18n="statusWatching">Watching</option>
+              <option value="watched" data-i18n="statusWatched">Watched</option>
+            </select>
+          </div>
+        </div>
+        <div class="library-toolbar">
+          <div class="library-list-head">
+            <label class="check library-select-all">
+              <input id="selectVisible" class="library-select" type="checkbox" disabled>
+              <span data-i18n="selectVisible">Select visible titles</span>
+            </label>
+            <span id="libraryCount" class="hint" role="status"></span>
+          </div>
+          <div id="bulkToolbar" class="bulk-toolbar" hidden>
+            <div class="bulk-selection">
+              <strong id="selectionCount" role="status"></strong>
+              <button id="clearSelection" class="secondary" type="button" data-i18n="clearSelection">Clear selection</button>
+            </div>
+            <div id="bulkActions" class="bulk-actions">
+              <button class="secondary" type="button" data-bulk-action="tag" data-i18n="addTag">Add tag</button>
+              <button class="secondary" type="button" data-bulk-action="status" data-i18n="changeStatus">Change watch status</button>
+              <button class="secondary danger" type="button" data-bulk-action="delete" data-i18n="deleteSelection">Delete selected</button>
+            </div>
+          </div>
+          <p id="libraryFeedback" class="library-feedback" role="status" hidden></p>
+        </div>
+        <ul id="libraryList" class="library-list" role="list"></ul>
+        <div id="libraryPlaceholder" class="library-placeholder">
+          <p id="libraryMessage" role="status" data-i18n="libraryLoading">Loading titles…</p>
+          <button class="secondary" id="retryLibrary" type="button" data-i18n="retry" hidden>Try again</button>
+        </div>
+      </section>
+    </div>
   </main>
   <footer class="wrap" data-i18n="footer">CINELIST v1.1 · Local import for the owner only · No backend on GitHub Pages</footer>
+
+  <dialog id="invalidLines" class="panel library-dialog invalid-lines" aria-labelledby="invalidLinesHeading">
+    <div class="dialog-heading">
+      <h2 id="invalidLinesHeading" data-i18n="invalidLines">Invalid lines</h2>
+      <button id="closeInvalidLines" class="secondary dialog-close" type="button" aria-label="Close" data-i18n-label="close" autofocus>×</button>
+    </div>
+    <ul id="validationIssues" class="validation-issues" role="list"></ul>
+    <div class="dialog-actions validation-pagination" id="validationPagination" hidden>
+      <button id="previousValidationPage" class="secondary" type="button" data-i18n="previousPage">Previous page</button>
+      <span id="validationPage" class="hint" role="status"></span>
+      <button id="nextValidationPage" class="secondary" type="button" data-i18n="nextPage">Next page</button>
+    </div>
+  </dialog>
+
+  <dialog id="importReview" class="panel library-dialog import-review" aria-labelledby="reviewHeading">
+    <form id="importReviewForm">
+      <h2 id="reviewHeading" data-i18n="reviewImport">Review import</h2>
+      <fieldset id="importReviewSettings" class="import-review-settings">
+        <label for="importDefaultStatus" data-i18n="importDefaultStatus">Default watch status</label>
+        <select id="importDefaultStatus" class="library-input" aria-describedby="importExistingHint">
+          <option value="watchlist" data-i18n="statusWatchlist" selected>Want to watch</option>
+          <option value="download" data-i18n="statusDownload">To download</option>
+          <option value="watching" data-i18n="statusWatching">Watching</option>
+          <option value="watched" data-i18n="statusWatched">Watched</option>
+        </select>
+        <p class="field-note" id="importExistingHint" data-i18n="importExistingHint" hidden>Titles already in the library keep their saved status unless you change it.</p>
+        <div class="import-review-list-head">
+          <h3 data-i18n="libraryTitles">Titles</h3>
+          <span id="importReviewCount" class="hint"></span>
+        </div>
+        <ul id="importReviewList" class="import-review-list" role="list" aria-label="Titles" data-i18n-label="libraryTitles"></ul>
+      </fieldset>
+      <p id="importReviewError" class="error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancelImportReview" class="secondary" type="button" data-i18n="cancel">Cancel</button>
+        <button id="startReviewedImport" class="primary" type="submit" data-i18n="startImport">Start import</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="libraryRow">
+    <li class="library-row">
+      <input class="library-select select-item" type="checkbox">
+      <div class="library-item">
+        <strong class="library-title"></strong>
+        <div class="library-meta"><span class="library-type"></span><span class="library-year"></span></div>
+        <ul class="library-tags" aria-label="Genre tags"></ul>
+      </div>
+      <div class="library-state"></div>
+      <div class="library-actions">
+        <button class="secondary edit-item" type="button">Edit</button>
+        <button class="secondary danger delete-item" type="button">Delete</button>
+      </div>
+    </li>
+  </template>
+
+  <dialog id="editDialog" class="panel library-dialog" aria-labelledby="editHeading">
+    <form id="editForm">
+      <div class="dialog-heading">
+        <h2 id="editHeading" data-i18n="editTitle">Edit title</h2>
+        <button class="secondary dialog-close" id="closeEdit" type="button" aria-label="Close editor" title="Close editor" data-i18n-label="closeEditor" data-i18n-title="closeEditor">×</button>
+      </div>
+      <div class="library-field">
+        <label for="editName" data-i18n="titleLabel">Title</label>
+        <input class="library-input" id="editName" type="text" autocomplete="off" aria-describedby="titleError" autofocus>
+        <p class="error" id="titleError" role="alert" hidden data-i18n="titleRequired">Enter a title.</p>
+      </div>
+      <div class="library-field library-field-pair">
+        <div>
+          <label for="editType" data-i18n="mediaType">Media type</label>
+          <select class="library-input" id="editType">
+            <option value="movie" data-i18n="typeMovie">Movie</option>
+            <option value="series" data-i18n="typeSeries">TV series</option>
+          </select>
+        </div>
+        <div>
+          <label for="editStatus" data-i18n="watchStatus">Watch status</label>
+          <select class="library-input" id="editStatus">
+            <option value="watchlist" data-i18n="statusWatchlist">Want to watch</option>
+            <option value="download" data-i18n="statusDownload">To download</option>
+            <option value="watching" data-i18n="statusWatching">Watching</option>
+            <option value="watched" data-i18n="statusWatched">Watched</option>
+          </select>
+        </div>
+      </div>
+      <div class="library-field">
+        <label for="newTag" data-i18n="genreTags">Genre tags</label>
+        <ul id="editTags" class="library-tags"></ul>
+        <div class="library-add-tag">
+          <input class="library-input" id="newTag" type="text" autocomplete="off">
+          <button class="secondary" id="addTag" type="button" data-i18n="addTag">Add tag</button>
+        </div>
+      </div>
+      <p id="saveFeedback" class="library-feedback" role="status"></p>
+      <div class="dialog-actions">
+        <button class="secondary" id="retryEdit" type="button" data-i18n="retry" hidden>Try again</button>
+        <button class="secondary danger" id="discardEdit" type="button" data-i18n="discardEdits" hidden>Discard unsaved changes</button>
+        <button class="primary" id="doneEditing" type="submit" data-i18n="done">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deleteDialog" class="panel library-dialog" aria-labelledby="deleteHeading" aria-describedby="deletePrompt">
+    <h2 id="deleteHeading" data-i18n="deleteTitle">Delete title</h2>
+    <p id="deletePrompt"></p>
+    <p id="deleteError" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button class="secondary" id="cancelDelete" type="button" data-i18n="cancel" autofocus>Cancel</button>
+      <button class="primary" id="confirmDelete" type="button" data-i18n="delete">Delete</button>
+    </div>
+  </dialog>
+
+  <dialog id="bulkDialog" class="panel library-dialog" aria-labelledby="bulkHeading" aria-describedby="bulkPrompt">
+    <form id="bulkForm">
+      <h2 id="bulkHeading"></h2>
+      <p id="bulkPrompt"></p>
+      <div class="library-field" id="bulkTagField" hidden>
+        <label for="bulkTag" data-i18n="genreTag">Genre tag</label>
+        <input class="library-input" id="bulkTag" type="text" autocomplete="off" aria-describedby="bulkFeedback">
+      </div>
+      <div class="library-field" id="bulkStatusField" hidden>
+        <label for="bulkStatus" data-i18n="watchStatus">Watch status</label>
+        <select class="library-input" id="bulkStatus" aria-describedby="bulkFeedback">
+          <option value="" disabled data-i18n="chooseStatus">Choose a watch status</option>
+          <option value="watchlist" data-i18n="statusWatchlist">Want to watch</option>
+          <option value="download" data-i18n="statusDownload">To download</option>
+          <option value="watching" data-i18n="statusWatching">Watching</option>
+          <option value="watched" data-i18n="statusWatched">Watched</option>
+        </select>
+      </div>
+      <p id="bulkFeedback" class="library-feedback" role="status"></p>
+      <div class="dialog-actions">
+        <button class="secondary" id="cancelBulk" type="button" data-i18n="cancel" autofocus>Cancel</button>
+        <button class="primary" id="confirmBulk" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>
