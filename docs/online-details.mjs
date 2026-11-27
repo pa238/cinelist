@@ -1,4 +1,4 @@
-import { cachedJSON, cachedJSONOnly } from './api-cache.mjs?v=1.1';
+import { cachedJSON, cachedJSONOnly } from './api-cache.mjs?v=1.2';
 import { ui, t, providerName, ratingPercent } from './site-messages.mjs?v=1.2';
 /**
  * CINELIST online-only detail enhancement.

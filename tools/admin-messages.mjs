@@ -179,10 +179,10 @@ export const messages = {
     'L’import s’exécute localement sur ton ordinateur Linux. Les données non chiffrées sont enregistrées dans {path} et ne sont jamais envoyées à GitHub. Si ČSFD bloque une requête automatisée, l’erreur apparaît dans le journal d’import.'
   ],
   footer: [
-    'CINELIST v1.1 · Local import for the owner only · No backend on GitHub Pages',
-    'CINELIST v1.1 · Lokální import pouze pro vlastníka · Žádný backend na GitHub Pages',
-    'CINELIST v1.1 · Lokaler Import nur für den Eigentümer · Kein Backend auf GitHub Pages',
-    'CINELIST v1.1 · Import local réservé au propriétaire · Aucun serveur applicatif sur GitHub Pages'
+    'CINELIST v1.2 · Local import for the owner only · No backend on GitHub Pages',
+    'CINELIST v1.2 · Lokální import pouze pro vlastníka · Žádný backend na GitHub Pages',
+    'CINELIST v1.2 · Lokaler Import nur für den Eigentümer · Kein Backend auf GitHub Pages',
+    'CINELIST v1.2 · Import local réservé au propriétaire · Aucun serveur applicatif sur GitHub Pages'
   ],
   csvOnly: ['Only .csv files are allowed.', 'Povoleny jsou pouze .csv soubory.', 'Nur .csv-Dateien sind zulässig.', 'Seuls les fichiers .csv sont autorisés.'],
   fileTooLarge: ['The file is too large.', 'Soubor je příliš velký.', 'Die Datei ist zu groß.', 'Le fichier est trop volumineux.'],

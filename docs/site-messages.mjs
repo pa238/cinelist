@@ -150,7 +150,7 @@ export const messages = {
   ],
   clearFilters: ['Clear filters', 'Vymazat filtry', 'Filter zurücksetzen', 'Réinitialiser les filtres'],
   personalLibrary: ['Personal film library', 'Osobní filmová knihovna', 'Persönliche Filmbibliothek', 'Bibliothèque personnelle de films'],
-  version: ['Version 1.1', 'Verze 1.1', 'Version 1.1', 'Version 1.1'],
+  version: ['Version 1.2', 'Verze 1.2', 'Version 1.2', 'Version 1.2'],
   titleDetails: ['Movie or TV series details', 'Detail filmu nebo seriálu', 'Details zum Film oder zur Serie', 'Fiche du film ou de la série'],
   closeDetails: ['Close details', 'Zavřít detail', 'Details schließen', 'Fermer la fiche'],
   galleryDialog: ['Image viewer', 'Prohlížeč obrázků', 'Bildbetrachter', 'Visionneuse d’images'],
